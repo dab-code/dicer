@@ -5,6 +5,8 @@ import { getDiceSet } from '../dice/textures';
 export interface ToolsPanelHandlers {
   onCoin(): void;
   onDraw(): void;
+  /** The user selected the Card tab. */
+  onCardTab(): void;
   onReshuffle(): void;
   onOracle(): void;
   onOracle2d6(likelihood: Likelihood): void;
@@ -41,16 +43,9 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-/** Collapsible "Tools" section in the dock sheet: coin, card, two oracles. */
+/** Tools view of the dock sheet: tabs, the tool's controls, then its action button. */
 export function createToolsPanel(container: HTMLElement, handlers: ToolsPanelHandlers): ToolsPanel {
-  const toggle = el('button', 'tools-toggle', 'Tools');
-  toggle.setAttribute('aria-expanded', 'false');
   const body = el('div', 'tools-body');
-  body.hidden = true;
-  toggle.addEventListener('click', () => {
-    body.hidden = !body.hidden;
-    toggle.setAttribute('aria-expanded', String(!body.hidden));
-  });
 
   const tabRow = el('div', 'tools-tabs');
   const panes = new Map<Tab, HTMLElement>();
@@ -66,7 +61,10 @@ export function createToolsPanel(container: HTMLElement, handlers: ToolsPanelHan
 
   for (const { id, label } of TABS) {
     const button = el('button', 'tools-tab', label);
-    button.addEventListener('click', () => showTab(id));
+    button.addEventListener('click', () => {
+      showTab(id);
+      if (id === 'card') handlers.onCardTab();
+    });
     tabButtons.set(id, button);
     tabRow.appendChild(button);
   }
@@ -90,9 +88,9 @@ export function createToolsPanel(container: HTMLElement, handlers: ToolsPanelHan
   const drawBtn = action('Draw card', handlers.onDraw);
   const reshuffleBtn = el('button', 'tools-secondary', 'Reshuffle');
   reshuffleBtn.addEventListener('click', handlers.onReshuffle);
-  const cardRow = el('div', 'tools-row');
-  cardRow.append(drawBtn, reshuffleBtn);
-  cardPane.append(cardInfo, cardRow);
+  const cardRow = el('div', 'tools-row tools-card-row');
+  cardRow.append(cardInfo, reshuffleBtn);
+  cardPane.append(cardRow, drawBtn);
   panes.set('card', cardPane);
 
   // simple oracle
@@ -127,7 +125,7 @@ export function createToolsPanel(container: HTMLElement, handlers: ToolsPanelHan
   panes.set('oracle2d6', o2Pane);
 
   body.append(tabRow, coinPane, cardPane, oraclePane, o2Pane);
-  container.append(toggle, body);
+  container.append(body);
   setLikelihood('even');
   showTab('coin');
 
@@ -139,7 +137,7 @@ export function createToolsPanel(container: HTMLElement, handlers: ToolsPanelHan
       drawBtn.textContent = empty ? 'Deck empty' : 'Draw card';
       cardInfo.textContent = empty
         ? 'No cards left. Reshuffle to draw again.'
-        : `${cardsLeft} of 52 cards left.`;
+        : `${cardsLeft} of 52 cards left. Tap the deck to draw.`;
     },
   };
 }

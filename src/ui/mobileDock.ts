@@ -26,8 +26,8 @@ const DIE_ICON = `
 </svg>`;
 
 /**
- * Floating dice UI: a popover sheet anchored to the bottom-right with the
- * dice picker, plus a Roll FAB. On mobile a die pill toggles the sheet; on
+ * Floating dice UI: a popover sheet anchored to the bottom-right with a
+ * Dice | Tools switch (dice picker or solo tools), plus a Roll FAB. On mobile a die pill toggles the sheet; on
  * desktop the sheet is always open and the pill is hidden (CSS).
  */
 export function createMobileDock(container: HTMLElement, handlers: MobileDockHandlers): MobileDock {
@@ -40,9 +40,21 @@ export function createMobileDock(container: HTMLElement, handlers: MobileDockHan
   sheetBody.className = 'dock-sheet-body';
   const header = document.createElement('div');
   header.className = 'dock-header';
-  const headerTitle = document.createElement('span');
-  headerTitle.className = 'dock-title';
-  headerTitle.textContent = 'Choose your dice';
+  // Dice | Tools switch: the sheet shows one view, so a tool's action button is never below the picker
+  const viewSeg = document.createElement('div');
+  viewSeg.className = 'picker-seg dock-view-seg';
+  viewSeg.setAttribute('role', 'tablist');
+  const viewBtn = (label: string): HTMLButtonElement => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'picker-seg-btn';
+    button.setAttribute('role', 'tab');
+    button.textContent = label;
+    viewSeg.appendChild(button);
+    return button;
+  };
+  const diceViewBtn = viewBtn('Dice');
+  const toolsViewBtn = viewBtn('Tools');
   const historyBtn = document.createElement('button');
   historyBtn.type = 'button';
   historyBtn.className = 'dock-icon-btn';
@@ -67,7 +79,7 @@ export function createMobileDock(container: HTMLElement, handlers: MobileDockHan
   const headerActions = document.createElement('div');
   headerActions.className = 'dock-actions';
   headerActions.append(historyBtn, cogBtn);
-  header.append(headerTitle, headerActions);
+  header.append(viewSeg, headerActions);
   const previewEl = document.createElement('div');
   previewEl.id = 'notation-preview';
   previewEl.setAttribute('aria-live', 'polite');
@@ -82,6 +94,23 @@ export function createMobileDock(container: HTMLElement, handlers: MobileDockHan
   clearBtn.textContent = 'Clear table';
 
   sheet.append(sheetBody, clearBtn);
+
+  // the dock lives for the whole page session, so a closure variable keeps the last view
+  function setView(view: 'dice' | 'tools'): void {
+    const tools = view === 'tools';
+    diceViewBtn.classList.toggle('selected', !tools);
+    toolsViewBtn.classList.toggle('selected', tools);
+    diceViewBtn.setAttribute('aria-selected', String(!tools));
+    toolsViewBtn.setAttribute('aria-selected', String(tools));
+    previewEl.hidden = tools;
+    pickerContainer.hidden = tools;
+    toolsContainer.hidden = !tools;
+    container.classList.toggle('tools-view', tools);
+    sheet.scrollTop = 0;
+  }
+  diceViewBtn.addEventListener('click', () => setView('dice'));
+  toolsViewBtn.addEventListener('click', () => setView('tools'));
+  setView('dice');
 
   const bar = document.createElement('div');
   bar.className = 'dock-bar';

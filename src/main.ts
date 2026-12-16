@@ -253,6 +253,10 @@ async function main(): Promise<void> {
   const toolsPanel = createToolsPanel(dock.toolsContainer, {
     onCoin: toolAction(() => tools.flipCoin()),
     onDraw: toolAction(() => tools.drawCard()),
+    onCardTab: () => {
+      tools.showDeck();
+      needsRender = true;
+    },
     onReshuffle: () => {
       tools.reshuffle();
       needsRender = true;
@@ -273,6 +277,7 @@ async function main(): Promise<void> {
 
   // --- gestures on the table ---
   // tap a settled die: reroll it; long-press a settled die: lock/unlock it;
+  // tap the card deck: draw a card;
   // drag on the empty table and release: flick-throw the picker selection
   const LONG_PRESS_MS = 450;
   const TAP_SLOP_PX = 8;
@@ -294,6 +299,11 @@ async function main(): Promise<void> {
     return hit ? (controller.dice().find((die) => die.mesh === hit.object) ?? null) : null;
   }
 
+  function deckAt(event: { clientX: number; clientY: number }): boolean {
+    aim(event.clientX, event.clientY);
+    return tools.hitDeck(raycaster);
+  }
+
   function tablePoint(x: number, y: number): THREE.Vector3 | null {
     aim(x, y);
     return raycaster.ray.intersectPlane(tablePlane, new THREE.Vector3());
@@ -310,6 +320,7 @@ async function main(): Promise<void> {
         // moved past the slop, or the long-press fired: no tap
         spent: boolean;
       }
+    | { kind: 'deck'; pointerId: number; x: number; y: number; spent: boolean }
     | { kind: 'flick'; pointerId: number; samples: PointerSample[] };
   let gesture: Gesture | null = null;
 
@@ -354,6 +365,14 @@ async function main(): Promise<void> {
         timer: window.setTimeout(onLongPress, LONG_PRESS_MS),
         spent: false,
       };
+    } else if (deckAt(event)) {
+      gesture = {
+        kind: 'deck',
+        pointerId: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        spent: false,
+      };
     } else {
       gesture = {
         kind: 'flick',
@@ -365,7 +384,7 @@ async function main(): Promise<void> {
 
   canvas.addEventListener('pointermove', (event) => {
     if (!gesture) {
-      canvas.style.cursor = dieAt(event) ? 'pointer' : '';
+      canvas.style.cursor = dieAt(event) || deckAt(event) ? 'pointer' : '';
       return;
     }
     if (event.pointerId !== gesture.pointerId) return;
@@ -376,7 +395,7 @@ async function main(): Promise<void> {
       Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) > TAP_SLOP_PX
     ) {
       gesture.spent = true;
-      window.clearTimeout(gesture.timer);
+      if (gesture.kind === 'die') window.clearTimeout(gesture.timer);
     }
   });
 
@@ -387,6 +406,11 @@ async function main(): Promise<void> {
     if (g.kind === 'flick') {
       g.samples.push({ x: event.clientX, y: event.clientY, t: event.timeStamp });
       flick(g.samples);
+    } else if (g.kind === 'deck') {
+      if (!g.spent) {
+        tools.drawCard();
+        needsRender = true;
+      }
     } else if (!g.spent && !controller.isLocked(g.die)) {
       emphasis.clear();
       if (controller.rerollDie(g.die)) {

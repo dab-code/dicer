@@ -6,9 +6,10 @@ import { isRed, SUIT_SYMBOL, type Card } from '../core/deck';
 
 export const COIN_RADIUS = 1;
 export const COIN_HALF_HEIGHT = 0.09;
-export const CARD_W = 2;
-export const CARD_H = 2.8;
-export const CARD_T = 0.03;
+// about 40-45 % of the table's short side (11): the card reads well on a phone
+export const CARD_W = 4.8;
+export const CARD_H = 6.72;
+export const CARD_T = 0.05;
 
 const FONT = `'Arial', sans-serif`;
 
@@ -77,14 +78,14 @@ export function createCoinMesh(): THREE.Mesh {
 // --- cards -------------------------------------------------------------------
 
 const CARD_EDGE = '#f1ede3';
-const TEX_W = 256;
+const TEX_W = 512; // sharp at the large card size on high-DPR phones
 const TEX_H = Math.round((TEX_W * CARD_H) / CARD_W);
 
 function cardBack(): THREE.CanvasTexture {
   return canvasTexture(TEX_W, TEX_H, (ctx) => {
     ctx.fillStyle = '#fffefb';
     ctx.fillRect(0, 0, TEX_W, TEX_H);
-    const m = 14;
+    const m = TEX_W * 0.055;
     ctx.fillStyle = '#38456e';
     ctx.fillRect(m, m, TEX_W - 2 * m, TEX_H - 2 * m);
     ctx.save();
@@ -92,8 +93,9 @@ function cardBack(): THREE.CanvasTexture {
     ctx.rect(m, m, TEX_W - 2 * m, TEX_H - 2 * m);
     ctx.clip();
     ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-    ctx.lineWidth = 3;
-    for (let d = -TEX_H; d < TEX_W + TEX_H; d += 22) {
+    ctx.lineWidth = TEX_W * 0.012;
+    const step = TEX_W * 0.086;
+    for (let d = -TEX_H; d < TEX_W + TEX_H; d += step) {
       ctx.beginPath();
       ctx.moveTo(d, 0);
       ctx.lineTo(d + TEX_H, TEX_H);
@@ -106,12 +108,13 @@ function cardBack(): THREE.CanvasTexture {
 }
 
 function cardFace(card: Card): THREE.CanvasTexture {
-  return canvasTexture(TEX_W, TEX_H, (ctx) => {
+  const w = TEX_W;
+  return canvasTexture(w, TEX_H, (ctx) => {
     ctx.fillStyle = '#fffefb';
-    ctx.fillRect(0, 0, TEX_W, TEX_H);
+    ctx.fillRect(0, 0, w, TEX_H);
     ctx.strokeStyle = '#e6e4dd';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(8, 8, TEX_W - 16, TEX_H - 16);
+    ctx.lineWidth = w * 0.016;
+    ctx.strokeRect(w * 0.03, w * 0.03, w - w * 0.06, TEX_H - w * 0.06);
 
     const color = isRed(card) ? '#c8303f' : '#1f1f23';
     const suit = SUIT_SYMBOL[card.suit];
@@ -119,25 +122,26 @@ function cardFace(card: Card): THREE.CanvasTexture {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
+    // large corner index: rank over suit, readable when the card is small on screen
     const corner = (): void => {
-      ctx.font = `700 ${card.rank === '10' ? 40 : 46}px ${FONT}`;
-      ctx.fillText(card.rank, 40, 46);
-      ctx.font = `400 40px ${FONT}`;
-      ctx.fillText(suit, 40, 90);
+      ctx.font = `700 ${w * (card.rank === '10' ? 0.2 : 0.24)}px ${FONT}`;
+      ctx.fillText(card.rank, w * 0.17, w * 0.18);
+      ctx.font = `400 ${w * 0.2}px ${FONT}`;
+      ctx.fillText(suit, w * 0.17, w * 0.4);
     };
     corner();
     ctx.save();
-    ctx.translate(TEX_W, TEX_H);
+    ctx.translate(w, TEX_H);
     ctx.rotate(Math.PI);
     corner();
     ctx.restore();
 
     const isFace = card.rank === 'J' || card.rank === 'Q' || card.rank === 'K';
-    ctx.font = `400 ${card.rank === 'A' ? 150 : 110}px ${FONT}`;
-    ctx.fillText(suit, TEX_W / 2, TEX_H / 2 + (isFace ? -24 : 6));
+    ctx.font = `400 ${w * (card.rank === 'A' ? 0.6 : 0.44)}px ${FONT}`;
+    ctx.fillText(suit, w / 2, TEX_H / 2 + (isFace ? -w * 0.1 : w * 0.02));
     if (isFace) {
-      ctx.font = `700 60px ${FONT}`;
-      ctx.fillText(card.rank, TEX_W / 2, TEX_H / 2 + 70);
+      ctx.font = `700 ${w * 0.26}px ${FONT}`;
+      ctx.fillText(card.rank, w / 2, TEX_H / 2 + w * 0.27);
     }
   });
 }

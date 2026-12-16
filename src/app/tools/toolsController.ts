@@ -32,7 +32,9 @@ import { rethrowSingle, throwDice } from '../../physics/throwDice';
 import type { PhysicsWorld } from '../../physics/world';
 import type { ImpactFeedback } from '../impactFeedback';
 import {
+  CARD_H,
   CARD_T,
+  CARD_W,
   COIN_HALF_HEIGHT,
   COIN_RADIUS,
   createCardMesh,
@@ -49,7 +51,11 @@ const MAX_NUDGES = 2;
 const MAX_REROLLS = 1;
 const MAX_COIN_NUDGES = 6;
 const FLIP_MS = 450;
-const DECK_OFFSET = 1.4;
+// card centre to centre: the deck and the card side by side, inside the walls
+const DECK_GAP = 0.8;
+const DECK_OFFSET = (CARD_W + DECK_GAP) / 2;
+// the card stands on end mid-flip: lift it clear of the table
+const FLIP_LIFT = CARD_H / 2 + 0.4;
 
 const LIKELIHOOD_LABEL: Record<Likelihood, string> = {
   unlikely: 'Unlikely',
@@ -74,7 +80,12 @@ export interface ToolsDeps {
 
 export interface ToolsController {
   flipCoin(): void;
+  /** Draw the next card. Does nothing while a card flips or the deck is empty. */
   drawCard(): void;
+  /** Card tool selected: put the deck on the table (clears dice and other tools). */
+  showDeck(): void;
+  /** True if the ray hits the visible deck. */
+  hitDeck(raycaster: THREE.Raycaster): boolean;
   reshuffle(): void;
   askOracle(): void;
   askOracle2d6(likelihood: Likelihood): void;
@@ -125,6 +136,7 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
 
   let deck: Deck = loadDeck(storage);
   let deckMesh: THREE.Mesh | null = null;
+  let place: Placement = deckPlacement();
   let cardMesh: THREE.Mesh | null = null;
   let flip: Flip | null = null;
 
@@ -332,20 +344,16 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
     deckMesh.position.y = h / 2;
   }
 
-  function deckPlacement(): { deck: THREE.Vector3; card: THREE.Vector3; yaw: number } {
-    // portrait views the table from +X (see renderer.ts): screen right = −Z
-    const portrait = window.innerWidth < window.innerHeight;
-    return portrait
-      ? {
-          deck: new THREE.Vector3(0, 0, DECK_OFFSET),
-          card: new THREE.Vector3(0, 0, -DECK_OFFSET),
-          yaw: Math.PI / 2,
-        }
-      : {
-          deck: new THREE.Vector3(-DECK_OFFSET, 0, 0),
-          card: new THREE.Vector3(DECK_OFFSET, 0, 0),
-          yaw: 0,
-        };
+  /** Create the deck mesh if needed; the placement follows the orientation at creation. */
+  function ensureDeck(): THREE.Mesh {
+    if (deckMesh) return deckMesh;
+    place = deckPlacement();
+    deckMesh = createDeckMesh();
+    deckMesh.position.copy(place.deck);
+    deckMesh.rotation.y = place.yaw;
+    scene.add(deckMesh);
+    updateDeckMesh();
+    return deckMesh;
   }
 
   return {
@@ -372,10 +380,10 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
     },
 
     drawCard() {
+      if (flip) return;
       const drawn = drawCard(deck);
       if (!drawn) return;
       if (deckMesh) {
-        finishFlip();
         deps.onStart(); // same tool: keep the deck, replace the last card
         if (cardMesh) disposeToolMesh(cardMesh, scene);
         cardMesh = null;
@@ -385,14 +393,7 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
       deck = drawn.deck;
       saveDeck(storage, deck);
 
-      const place = deckPlacement();
-      if (!deckMesh) {
-        deckMesh = createDeckMesh();
-        deckMesh.position.copy(place.deck);
-        deckMesh.rotation.y = place.yaw;
-        scene.add(deckMesh);
-      }
-      const from = deckMesh.position.clone();
+      const from = ensureDeck().position.clone();
       from.y = deckHeight(cardsLeft(deck) + 1) + CARD_T / 2;
       updateDeckMesh();
 
@@ -410,6 +411,17 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
         result: toolResult('card', `Card · ${left} left`, cardName(drawn.card)),
       };
       deps.onChange();
+    },
+
+    showDeck() {
+      if (deckMesh) return;
+      begin();
+      ensureDeck();
+      deps.onChange();
+    },
+
+    hitDeck(raycaster) {
+      return !!deckMesh && deckMesh.visible && raycaster.intersectObject(deckMesh).length > 0;
     },
 
     reshuffle() {
@@ -472,15 +484,38 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
       }
       const e = t * t * (3 - 2 * t);
       flip.mesh.position.lerpVectors(flip.from, flip.to, e);
-      flip.mesh.position.y += Math.sin(Math.PI * t) * 1.6;
+      flip.mesh.position.y += Math.sin(Math.PI * t) * FLIP_LIFT;
       flip.mesh.rotation.set(Math.PI * e, flip.yaw, 0, 'YXZ');
       return true;
     },
   };
 }
 
+interface Placement {
+  deck: THREE.Vector3;
+  card: THREE.Vector3;
+  yaw: number;
+}
+
+function deckPlacement(): Placement {
+  // portrait views the table from +X (see renderer.ts): screen right = −Z;
+  // deck left of the card, both centred on the table, clear of the bottom dock
+  const portrait = window.innerWidth < window.innerHeight;
+  return portrait
+    ? {
+        deck: new THREE.Vector3(0, 0, DECK_OFFSET),
+        card: new THREE.Vector3(0, 0, -DECK_OFFSET),
+        yaw: Math.PI / 2,
+      }
+    : {
+        deck: new THREE.Vector3(-DECK_OFFSET, 0, 0),
+        card: new THREE.Vector3(DECK_OFFSET, 0, 0),
+        yaw: 0,
+      };
+}
+
 function deckHeight(cards: number): number {
-  return 0.03 + cards * 0.011;
+  return 0.05 + cards * 0.016;
 }
 
 function vecMag(v: { x: number; y: number; z: number }): number {
