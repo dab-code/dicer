@@ -8,6 +8,7 @@ export const TABLE = {
 };
 
 export const PHYSICS_STEP_MS = 1000 / 60;
+export const GRAVITY_Y = -40;
 
 export interface PhysicsWorld {
   step(): void;
@@ -17,7 +18,7 @@ export interface PhysicsWorld {
 
 export async function createPhysicsWorld(): Promise<PhysicsWorld> {
   await RAPIER.init();
-  const world = new RAPIER.World({ x: 0, y: -40, z: 0 });
+  const world = new RAPIER.World({ x: 0, y: GRAVITY_Y, z: 0 });
   world.timestep = PHYSICS_STEP_MS / 1000;
 
   const { width: w, depth: d, wallHeight: h } = TABLE;

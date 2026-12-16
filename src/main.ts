@@ -25,7 +25,17 @@ import { createMobileDock } from './ui/mobileDock';
 import { createSettingsModal } from './ui/settingsModal';
 import { createPicker, type Picker } from './ui/picker';
 import { createToast } from './ui/toast';
-import { hapticRollSettled, initNative, setBarStyleForBackground } from './native/native';
+import {
+  hapticCritical,
+  hapticImpact,
+  hapticRollSettled,
+  initNative,
+  setBarStyleForBackground,
+  setHapticsEnabled,
+} from './native/native';
+import { createDiceSound } from './app/sound';
+import { createImpactFeedback } from './app/impactFeedback';
+import { createEmphasis } from './scene/emphasis';
 
 async function main(): Promise<void> {
   void initNative();
@@ -62,6 +72,30 @@ async function main(): Promise<void> {
 
   let picker: Picker | undefined;
 
+  // --- feel: sound, haptics, result emphasis ---
+  const SOUND_KEY = 'dicer3d.sound';
+  const HAPTICS_KEY = 'dicer3d.haptics';
+  const soundOn = window.localStorage.getItem(SOUND_KEY) !== 'off';
+  const hapticsOn = window.localStorage.getItem(HAPTICS_KEY) !== 'off';
+  const saveFlag = (key: string, on: boolean): void => {
+    try {
+      window.localStorage.setItem(key, on ? 'on' : 'off');
+    } catch {
+      // persistence is best-effort
+    }
+  };
+  const sound = createDiceSound();
+  sound.setEnabled(soundOn);
+  setHapticsEnabled(hapticsOn);
+  // AudioContext may only start/resume inside a user gesture
+  document.addEventListener('pointerdown', () => sound.unlock(), { capture: true });
+  document.addEventListener('keydown', () => sound.unlock(), { capture: true });
+  const impacts = createImpactFeedback(
+    (strength) => sound.clack(strength),
+    () => void hapticImpact(),
+  );
+  const emphasis = createEmphasis();
+
   const controller = createRollController({
     scene: sceneCtx.scene,
     physics,
@@ -69,7 +103,9 @@ async function main(): Promise<void> {
     onResult(result) {
       toast.show(result);
       historyModal.refresh();
-      void hapticRollSettled();
+      const kinds = emphasis.start(controller.dice(), performance.now());
+      void (kinds.includes('critical') ? hapticCritical() : hapticRollSettled());
+      needsRender = true;
     },
     onRollingChange() {
       updateControls();
@@ -80,11 +116,13 @@ async function main(): Promise<void> {
     if (!picker) return;
     $('#empty-hint').classList.add('hidden');
     toast.hide();
+    emphasis.clear();
     controller.roll(picker.getRequest());
     needsRender = true;
   }
 
   function doClear(): void {
+    emphasis.clear();
     controller.clear();
     picker?.reset();
     toast.hide();
@@ -99,6 +137,17 @@ async function main(): Promise<void> {
     diceSetId: initialSetId,
     trayColor,
     trayImage,
+    sound: soundOn,
+    haptics: hapticsOn,
+    onSound(on) {
+      sound.setEnabled(on);
+      if (on) sound.unlock();
+      saveFlag(SOUND_KEY, on);
+    },
+    onHaptics(on) {
+      setHapticsEnabled(on);
+      saveFlag(HAPTICS_KEY, on);
+    },
     onDiceSet(setId) {
       setActiveDiceSet(setId);
       // re-skin any dice already on the table
@@ -165,6 +214,7 @@ async function main(): Promise<void> {
 
   canvas.addEventListener('click', (event) => {
     const die = dieAt(event);
+    if (die) emphasis.clear();
     if (die && controller.rerollDie(die)) {
       toast.hide();
       needsRender = true;
@@ -200,7 +250,9 @@ async function main(): Promise<void> {
     if (active) {
       accumulator += dt;
       while (accumulator >= PHYSICS_STEP_MS) {
+        impacts.beforeStep(controller.dice());
         physics.step();
+        impacts.afterStep(controller.dice(), now);
         controller.tick(PHYSICS_STEP_MS);
         accumulator -= PHYSICS_STEP_MS;
       }
@@ -209,6 +261,8 @@ async function main(): Promise<void> {
     } else {
       accumulator = 0;
     }
+
+    if (emphasis.update(now)) needsRender = true;
 
     if (needsRender) {
       sceneCtx.render();

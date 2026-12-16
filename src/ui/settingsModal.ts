@@ -4,9 +4,13 @@ export interface SettingsModalOptions {
   diceSetId: string;
   trayColor: string;
   trayImage: string | null;
+  sound: boolean;
+  haptics: boolean;
   onDiceSet(id: string): void;
   onTrayColor(color: string): void;
   onTrayImage(dataUrl: string | null): void;
+  onSound(on: boolean): void;
+  onHaptics(on: boolean): void;
 }
 
 export interface SettingsModal {
@@ -141,6 +145,13 @@ export function createSettingsModal(
     opts.onTrayImage(null);
   });
 
+  // --- sound & haptics ---------------------------------------------------
+  const feedbackSection = section('Feedback');
+  feedbackSection.append(
+    toggle('Sound', opts.sound, opts.onSound),
+    toggle('Haptics', opts.haptics, opts.onHaptics),
+  );
+
   // --- dialog plumbing ----------------------------------------------------
   container.appendChild(dialog);
   closeBtn.addEventListener('click', () => dialog.close());
@@ -157,6 +168,21 @@ export function createSettingsModal(
   return {
     open: () => dialog.showModal(),
   };
+}
+
+/** A labelled on/off switch row. */
+function toggle(label: string, checked: boolean, onChange: (on: boolean) => void): HTMLElement {
+  const row = document.createElement('label');
+  row.className = 'settings-toggle';
+  const text = document.createElement('span');
+  text.textContent = label;
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.setAttribute('role', 'switch');
+  input.checked = checked;
+  input.addEventListener('change', () => onChange(input.checked));
+  row.append(text, input);
+  return row;
 }
 
 /** <input type=color> only accepts #rrggbb. */
