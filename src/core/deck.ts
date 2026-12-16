@@ -95,14 +95,16 @@ export function loadDeck(storage?: StorageLike, rng: Rng = cryptoRng): Deck {
     const raw = storage?.getItem(KEY);
     if (raw) {
       const parsed: unknown = JSON.parse(raw);
-      const stored = Array.isArray(parsed)
+      const legacy = Array.isArray(parsed);
+      const stored = legacy
         ? { cards: parsed, drawn: [] }
         : (parsed as Record<string, unknown> | null);
       const cards = parseCodes(stored?.cards);
       const drawn = parseCodes(stored?.drawn);
       if (cards && drawn) {
         const all = [...cards, ...drawn].map(code);
-        if (new Set(all).size === all.length && all.length <= 52) return { cards, drawn };
+        const total = legacy ? all.length <= 52 : all.length === 52; // new form: all 52 cards
+        if (new Set(all).size === all.length && total) return { cards, drawn };
       }
     }
   } catch {

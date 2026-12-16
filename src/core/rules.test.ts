@@ -6,6 +6,7 @@ import {
   dieMax,
   formatRules,
   normalizeRules,
+  planExtraRemoval,
   scoreRoll,
   scoreTerm,
 } from './rules';
@@ -292,5 +293,58 @@ describe('formatRules', () => {
   });
   it('is empty without effective rules', () => {
     expect(formatRules('d100', { explode: true })).toBe('');
+  });
+});
+
+describe('planExtraRemoval', () => {
+  // a exploded into e1, e1 exploded into e2; b exploded into f
+  const parentOf = new Map([
+    ['e1', 'a'],
+    ['e2', 'e1'],
+    ['f', 'b'],
+  ]);
+  const none = () => false;
+
+  it('removes the extras of a rethrown die, recursively, and leaves other terms', () => {
+    const plan = planExtraRemoval(parentOf, ['a'], [], none);
+    expect(plan.remove.sort()).toEqual(['e1', 'e2']);
+    expect(plan.detach).toEqual([]);
+    expect(plan.unexplode).toEqual([]); // the rethrown die gets fresh rule flags anyway
+  });
+
+  it('removes nothing for a die without extras', () => {
+    expect(planExtraRemoval(parentOf, ['e2'], [], none)).toEqual({
+      remove: [],
+      detach: [],
+      unexplode: [],
+    });
+  });
+
+  it('keeps a locked extra of a rethrown die and detaches it; its own extras stay', () => {
+    const plan = planExtraRemoval(parentOf, ['a'], [], (d) => d === 'e1');
+    expect(plan.remove).toEqual([]);
+    expect(plan.detach).toEqual(['e1']);
+  });
+
+  it('clears the exploded mark of a parent that stays when its extra is dropped', () => {
+    // same-request roll: parent a is locked, its unlocked extra e1 leaves
+    const plan = planExtraRemoval(parentOf, [], ['e1'], (d) => d === 'a');
+    expect(plan.remove.sort()).toEqual(['e1', 'e2']);
+    expect(plan.unexplode).toEqual(['a']); // not e1: it is removed too
+  });
+
+  it('detaches a locked extra of a dropped extra', () => {
+    const plan = planExtraRemoval(parentOf, [], ['e1'], (d) => d === 'e2');
+    expect(plan.remove).toEqual(['e1']);
+    expect(plan.detach).toEqual(['e2']);
+    expect(plan.unexplode).toEqual(['a']);
+  });
+});
+
+describe('decideSettled for a cocked best face (fallback read)', () => {
+  it('applies reroll 1s and explode to the accepted value like a normal read', () => {
+    const rules: TermRules = { rerollOnes: true, explode: true };
+    expect(decideSettled('d6', rules, 1, false, 0)).toBe('rethrow');
+    expect(decideSettled('d6', rules, 6, false, 0)).toBe('extra');
   });
 });

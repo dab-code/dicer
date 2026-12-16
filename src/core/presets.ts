@@ -1,5 +1,5 @@
 import type { StorageLike } from './history';
-import { normalizeRules } from './rules';
+import { dieMax, normalizeRules } from './rules';
 import { REQUEST_DIE_TYPES, type RequestDieType, type RollRequest, type TermRules } from './types';
 
 export interface Preset {
@@ -96,7 +96,7 @@ function cleanRequest(value: unknown): RollRequest | null {
     }
     const mod = modifiersIn[type];
     if (isInt(mod) && mod !== 0 && Math.abs(mod) <= MODIFIER_RANGE) modifiers[type] = mod;
-    const r = cleanRules(rulesIn[type]);
+    const r = cleanRules(rulesIn[type], type);
     const normalized = r ? normalizeRules(type, r) : undefined;
     if (normalized) rules[type] = normalized;
   }
@@ -104,15 +104,15 @@ function cleanRequest(value: unknown): RollRequest | null {
   return Object.keys(rules).length > 0 ? { counts, modifiers, rules } : { counts, modifiers };
 }
 
-function cleanRules(value: unknown): TermRules | undefined {
+function cleanRules(value: unknown, type: RequestDieType): TermRules | undefined {
   if (!isObject(value)) return undefined;
   const out: TermRules = {};
   if (value.explode === true) out.explode = true;
   if (value.rerollOnes === true) out.rerollOnes = true;
-  if (isInt(value.successTarget)) out.successTarget = value.successTarget;
+  if (isInt(value.successTarget)) out.successTarget = Math.max(1, Math.min(dieMax(type), value.successTarget));
   const keep = value.keep;
   if (isObject(keep) && (keep.mode === 'highest' || keep.mode === 'lowest') && isInt(keep.count)) {
-    out.keep = { mode: keep.mode, count: keep.count };
+    out.keep = { mode: keep.mode, count: Math.max(1, Math.min(MAX_PHYSICAL_DICE, keep.count)) };
   }
   return out;
 }

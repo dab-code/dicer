@@ -50,12 +50,12 @@ export function createMobileDock(container: HTMLElement, handlers: MobileDockHan
   // Dice | Tools switch: the sheet shows one view, so a tool's action button is never below the picker
   const viewSeg = document.createElement('div');
   viewSeg.className = 'picker-seg dock-view-seg';
-  viewSeg.setAttribute('role', 'tablist');
+  viewSeg.setAttribute('role', 'group');
+  viewSeg.setAttribute('aria-label', 'Dice or tools');
   const viewBtn = (label: string): HTMLButtonElement => {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'picker-seg-btn';
-    button.setAttribute('role', 'tab');
     button.textContent = label;
     viewSeg.appendChild(button);
     return button;
@@ -110,8 +110,8 @@ export function createMobileDock(container: HTMLElement, handlers: MobileDockHan
     const tools = next === 'tools';
     diceViewBtn.classList.toggle('selected', !tools);
     toolsViewBtn.classList.toggle('selected', tools);
-    diceViewBtn.setAttribute('aria-selected', String(!tools));
-    toolsViewBtn.setAttribute('aria-selected', String(tools));
+    diceViewBtn.setAttribute('aria-pressed', String(!tools));
+    toolsViewBtn.setAttribute('aria-pressed', String(tools));
     previewEl.hidden = tools;
     pickerContainer.hidden = tools;
     toolsContainer.hidden = !tools;
@@ -166,6 +166,8 @@ export function createMobileDock(container: HTMLElement, handlers: MobileDockHan
     update({ label, busy, disabled, hidden }) {
       rollBtn.disabled = disabled;
       rollBtn.classList.toggle('hidden', hidden);
+      rollBtn.setAttribute('aria-label', busy ? `${label}, in progress` : label);
+      rollBtn.setAttribute('aria-busy', String(busy));
       if (busy) {
         rollBtn.innerHTML =
           '<span class="roll-dot"></span><span class="roll-dot"></span><span class="roll-dot"></span>';

@@ -102,6 +102,22 @@ describe('parsePresets', () => {
       { name: 'bad rules', request: { counts: { d8: 1 }, modifiers: {} } },
     ]);
   });
+
+  it('clamps a stored success target and keep count', () => {
+    const raw = JSON.stringify([
+      {
+        name: 'high',
+        request: {
+          counts: { d6: 5 },
+          modifiers: {},
+          rules: { d6: { successTarget: 50, keep: { mode: 'highest', count: 99 } } },
+        },
+      },
+    ]);
+    expect(parsePresets(raw)[0]!.request.rules).toEqual({
+      d6: { successTarget: 6, keep: { mode: 'highest', count: 20 } },
+    });
+  });
 });
 
 describe('createPresetStore', () => {

@@ -90,6 +90,8 @@ export interface ToolsController {
   drawCard(): void;
   /** Card tool selected: put the deck on the table (clears dice and other tools). */
   showDeck(): void;
+  /** The oracle dice on the table (empty for other tools). */
+  dice(): readonly DieInstance[];
   /** True if the ray hits the visible deck. */
   hitDeck(raycaster: THREE.Raycaster): boolean;
   /** True if the ray hits the coin and the coin has a result (not in the air). */
@@ -503,6 +505,7 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
       oracleMode = { kind: 'oracle2d6', likelihood };
     },
 
+    dice: () => dice,
     cardsLeft: () => cardsLeft(deck),
     isBusy: () => busy,
     isFlipping: () => flip !== null,

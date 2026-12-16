@@ -283,9 +283,11 @@ export function createPicker(
 
     syncers.push(() => {
       const r = rules[type] ?? {};
-      segBtns.forEach((b, i) =>
-        b.classList.toggle('selected', (r.keep?.mode ?? null) === modes[i]!.mode),
-      );
+      segBtns.forEach((b, i) => {
+        const on = (r.keep?.mode ?? null) === modes[i]!.mode;
+        b.classList.toggle('selected', on);
+        b.setAttribute('aria-pressed', String(on));
+      });
       keepStep.el.hidden = !r.keep;
       keepStep.value.textContent = String(r.keep?.count ?? '');
       explode.input.checked = !!r.explode;

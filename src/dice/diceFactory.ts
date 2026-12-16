@@ -48,12 +48,14 @@ export function setActiveDiceMaterial(id: string): void {
 
 /**
  * Dispose cached materials (and their textures) that are not the active
- * look. Call after re-skinning the dice on the table.
+ * look and not used by a die in `inUse` (e.g. oracle dice keep their own
+ * colour). A kept material stays cached; a later prune disposes it.
  */
-export function pruneDieMaterials(): void {
+export function pruneDieMaterials(inUse: readonly DieInstance[] = []): void {
   const prefix = `${activeSetId}:${activeMaterialId}:`;
+  const used = new Set<THREE.Material | THREE.Material[]>(inUse.map((die) => die.mesh.material));
   for (const [key, material] of materialCache) {
-    if (key.startsWith(prefix)) continue;
+    if (key.startsWith(prefix) || used.has(material)) continue;
     material.map?.dispose();
     material.dispose();
     materialCache.delete(key);

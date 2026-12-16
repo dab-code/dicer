@@ -140,6 +140,26 @@ describe('persistence', () => {
   });
 });
 
+describe('stored deck validation', () => {
+  const codes = createDeck().map((c) => key(c));
+  it('accepts exactly 52 distinct cards across both lists', () => {
+    const storage = fakeStorage();
+    storage.data.set('dicer3d.deck', JSON.stringify({ cards: codes.slice(10), drawn: codes.slice(0, 10) }));
+    const deck = loadDeck(storage);
+    expect(deck.cards).toHaveLength(42);
+    expect(deck.drawn).toHaveLength(10);
+  });
+
+  it('gives a new deck when cards are missing', () => {
+    const storage = fakeStorage();
+    storage.data.set('dicer3d.deck', JSON.stringify({ cards: [], drawn: [] }));
+    expect(loadDeck(storage)).toMatchObject({ drawn: [] });
+    expect(cardsLeft(loadDeck(storage))).toBe(52);
+    storage.data.set('dicer3d.deck', JSON.stringify({ cards: codes.slice(1), drawn: [] }));
+    expect(cardsLeft(loadDeck(storage))).toBe(52);
+  });
+});
+
 describe('cardName', () => {
   it('names face and number cards', () => {
     expect(cardName({ rank: 'Q', suit: 'H' })).toBe('Queen of Hearts');

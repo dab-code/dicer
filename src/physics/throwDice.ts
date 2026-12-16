@@ -6,6 +6,8 @@ import { TABLE } from './world';
 
 const SPACING = DIE_RADIUS * 2.5;
 const SPAWN_HEIGHT = 5;
+// highest spawn centre: clear of the ceiling at the wall height
+const CEILING_Y = TABLE.wallHeight - DIE_RADIUS - 0.4;
 // launch speed range for a throw with a strength (flick, shake); the default
 // throw uses 10..16. Walls, ceiling and CCD keep even the top speed inside.
 const MIN_STRENGTH_SPEED = 9;
@@ -62,7 +64,7 @@ export function throwDice(
     // height jitter, capped so stacked layers stay clear of the ceiling
     const y = Math.min(
       SPAWN_HEIGHT + randRange(0, 1.5, rng) + layer * 2.6,
-      TABLE.wallHeight - DIE_RADIUS - 0.4,
+      CEILING_Y,
     );
     launchDie(die, { ...pos, y }, rng, dir, opts.strength);
   });
@@ -85,13 +87,26 @@ function edgeBehind(dir: { x: number; z: number }): number {
   return dir.z > 0 ? 0 : 1;
 }
 
-/** Respawn a single die (stuck/cocked) from above the table center area. */
-export function rethrowSingle(die: DieInstance, rng: Rng = Math.random): void {
-  launchDie(
-    die,
-    { x: randRange(-4, 4, rng), y: SPAWN_HEIGHT + 1, z: randRange(-3, 0, rng) },
-    rng,
-  );
+/**
+ * Respawn a single die (stuck/cocked, rule rethrow, extra die) from above the table center.
+ * `slot`: index of this spawn in the current physics step. Slot 0 spawns anywhere in the
+ * center area; slots 1-10 take fixed cells of a grid one layer higher, so no two spawns of
+ * one step overlap. Later slots go to a top layer below the ceiling.
+ */
+export function rethrowSingle(die: DieInstance, rng: Rng = Math.random, slot = 0): void {
+  launchDie(die, rethrowPosition(slot, rng), rng);
+}
+
+/** Spawn position for `rethrowSingle` (see there). */
+export function rethrowPosition(slot: number, rng: Rng): { x: number; y: number; z: number } {
+  if (slot <= 0) return { x: randRange(-4, 4, rng), y: SPAWN_HEIGHT + 1, z: randRange(-3, 0, rng) };
+  const cell = (slot - 1) % 10;
+  const jitter = (SPACING - DIE_RADIUS * 2) / 2 - 0.05; // cells stay apart
+  return {
+    x: ((cell % 5) - 2) * SPACING + randRange(-jitter, jitter, rng),
+    y: Math.min(SPAWN_HEIGHT + 1 + 2.6 * (1 + Math.floor((slot - 1) / 10)), CEILING_Y),
+    z: -3 + Math.floor(cell / 5) * SPACING + randRange(-jitter, jitter, rng),
+  };
 }
 
 function launchDie(

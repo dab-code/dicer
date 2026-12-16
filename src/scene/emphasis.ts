@@ -22,16 +22,23 @@ interface Active {
 }
 
 export interface Emphasis {
-  /** Start the effect on every read die. Returns the kinds, for haptics. */
-  start(dice: readonly DieInstance[], nowMs: number): EmphasisKind[];
+  /**
+   * Start the effect on every read die. Returns the kinds, for haptics.
+   * `dropped` dice (keep highest/lowest) get the normal effect, never critical/fumble.
+   */
+  start(
+    dice: readonly DieInstance[],
+    nowMs: number,
+    dropped?: ReadonlySet<DieInstance>,
+  ): EmphasisKind[];
   /** Advance the effect. Returns true while something still animates. */
   update(nowMs: number): boolean;
   /** Stop all effects and restore materials. Call before clear/reroll. */
   clear(): void;
 }
 
-export function emphasisKind(die: DieInstance): EmphasisKind {
-  if (die.spec.type === 'd20' && die.read) {
+export function emphasisKind(die: DieInstance, dropped = false): EmphasisKind {
+  if (!dropped && die.spec.type === 'd20' && die.read) {
     if (die.read.value === 20) return 'critical';
     if (die.read.value === 1) return 'fumble';
   }
@@ -54,12 +61,12 @@ export function createEmphasis(): Emphasis {
   }
 
   return {
-    start(dice, nowMs) {
+    start(dice, nowMs, dropped) {
       clear();
       const kinds: EmphasisKind[] = [];
       for (const die of dice) {
         if (!die.read) continue;
-        const kind = emphasisKind(die);
+        const kind = emphasisKind(die, dropped?.has(die) ?? false);
         kinds.push(kind);
         const original = die.mesh.material;
         let clone: THREE.MeshStandardMaterial | null = null;

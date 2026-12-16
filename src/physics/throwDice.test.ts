@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import type { DieInstance } from '../dice/diceFactory';
 import { createSettleTracker } from './settle';
-import { throwDice } from './throwDice';
+import { rethrowPosition, throwDice } from './throwDice';
+import { DIE_RADIUS } from '../dice/diceFactory';
 import { TABLE } from './world';
 
 interface Vec {
@@ -98,6 +99,26 @@ describe('throwDice with options', () => {
     for (const s of [...weak, ...strong, ...over]) {
       expect(s).toBeGreaterThanOrEqual(8);
       expect(s).toBeLessThanOrEqual(20);
+    }
+  });
+});
+
+describe('rethrowPosition', () => {
+  it('gives the spawns of one step separate positions inside the walls and below the ceiling', () => {
+    for (let run = 0; run < 50; run++) {
+      const spots = Array.from({ length: 11 }, (_, slot) => rethrowPosition(slot, Math.random));
+      for (const p of spots) {
+        expect(Math.abs(p.x)).toBeLessThan(TABLE.width / 2 - DIE_RADIUS);
+        expect(Math.abs(p.z)).toBeLessThan(TABLE.depth / 2 - DIE_RADIUS);
+        expect(p.y).toBeLessThan(TABLE.wallHeight - DIE_RADIUS);
+      }
+      for (let i = 0; i < spots.length; i++) {
+        for (let j = i + 1; j < spots.length; j++) {
+          const a = spots[i]!;
+          const b = spots[j]!;
+          expect(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)).toBeGreaterThanOrEqual(DIE_RADIUS * 2);
+        }
+      }
     }
   });
 });

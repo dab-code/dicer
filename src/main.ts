@@ -111,10 +111,10 @@ async function main(): Promise<void> {
     scene: sceneCtx.scene,
     physics,
     history,
-    onResult(result) {
+    onResult(result, dropped) {
       toast.show(result);
       historyModal.refresh();
-      const kinds = emphasis.start(controller.dice(), performance.now());
+      const kinds = emphasis.start(controller.dice(), performance.now(), dropped);
       void (kinds.includes('critical') ? hapticCritical() : hapticRollSettled());
       needsRender = true;
     },
@@ -125,7 +125,7 @@ async function main(): Promise<void> {
 
   /** Roll the picker selection (Roll button, shake, flick) or a given request (Adv/Dis). */
   function doRoll(opts?: ThrowOptions, request = picker?.getRequest()): void {
-    if (!request || controller.isRolling()) return;
+    if (!request || controller.isRolling() || toolBusy()) return;
     if (totalDiceCount(request) === 0) return;
     controller.roll(request, opts);
     if (!controller.isRolling()) return; // all dice locked
@@ -159,7 +159,7 @@ async function main(): Promise<void> {
   }
 
   function runTool(): void {
-    if (toolBusy()) return;
+    if (toolBusy() || controller.isRolling()) return;
     const tab = toolsPanel.tab();
     if (tab === 'coin') tools.flipCoin();
     else if (tab === 'card') tools.drawCard();
@@ -212,7 +212,7 @@ async function main(): Promise<void> {
       setActiveDiceSet(setId);
       // re-skin any dice already on the table
       for (const die of controller.dice()) die.mesh.material = getDieMaterial(die.spec);
-      pruneDieMaterials();
+      pruneDieMaterials([...controller.dice(), ...tools.dice()]); // oracle dice keep their own look
       needsRender = true;
     },
     onTrayColor(color) {
@@ -240,7 +240,11 @@ async function main(): Promise<void> {
   const historyModal = createHistoryModal(document.body, history);
   const dock = createMobileDock($('#dock'), {
     onMain: () => mainAction(),
-    onViewChange: () => updateControls(),
+    onViewChange() {
+      if (dock.view() === 'tools' && toolsPanel.tab() === 'card') showDeckIfFree();
+      updateControls();
+      needsRender = true;
+    },
     onClear: doClear,
     onHistory: () => historyModal.open(),
     onSettings: () => settingsModal.open(),
@@ -283,7 +287,7 @@ async function main(): Promise<void> {
   });
   const toolsPanel = createToolsPanel(dock.toolsContainer, {
     onTab(tab) {
-      if (tab === 'card') tools.showDeck();
+      if (tab === 'card') showDeckIfFree();
       updateControls();
       needsRender = true;
     },
@@ -293,6 +297,12 @@ async function main(): Promise<void> {
     },
   });
   toolsPanel.update({ cardsLeft: tools.cardsLeft() });
+
+  /** Show the deck and pile unless dice are on the table or an action is running. */
+  function showDeckIfFree(): void {
+    if (controller.dice().length > 0 || controller.isRolling() || toolBusy()) return;
+    tools.showDeck();
+  }
   controlsReady = true;
 
   function updateControls(): void {
@@ -303,7 +313,7 @@ async function main(): Promise<void> {
       dock.update({
         label: 'Roll',
         busy: rolling,
-        disabled: rolling || !canRoll,
+        disabled: rolling || !canRoll || toolBusy(), // a running tool result is not cut off
         hidden: !canRoll && !rolling,
       });
       return;
@@ -314,7 +324,7 @@ async function main(): Promise<void> {
     dock.update({
       label: empty ? 'Deck empty' : TOOL_LABEL[tab],
       busy,
-      disabled: busy || empty,
+      disabled: busy || empty || controller.isRolling(), // a running roll is not cut off
       hidden: false,
     });
   }

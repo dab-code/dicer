@@ -56,7 +56,10 @@ export function createToolsPanel(container: HTMLElement, handlers: ToolsPanelHan
 
   function showTab(next: ToolTab): void {
     tab = next;
-    for (const [id, button] of tabButtons) button.classList.toggle('selected', id === tab);
+    for (const [id, button] of tabButtons) {
+      button.classList.toggle('selected', id === tab);
+      button.setAttribute('aria-pressed', String(id === tab));
+    }
     for (const [id, pane] of panes) pane.hidden = id !== tab;
   }
 
@@ -101,7 +104,10 @@ export function createToolsPanel(container: HTMLElement, handlers: ToolsPanelHan
     `<span class="tools-dot" style="background:${getDiceSet(setId).base}"></span>`;
   function setLikelihood(next: Likelihood): void {
     likelihood = next;
-    for (const [id, button] of segButtons) button.classList.toggle('selected', id === next);
+    for (const [id, button] of segButtons) {
+      button.classList.toggle('selected', id === next);
+      button.setAttribute('aria-pressed', String(id === next));
+    }
     answerHint.innerHTML =
       `${dot(ANSWER_DIE_SET)}Orange = answer: yes on ${ANSWER_THRESHOLD[next]}+<br>` +
       `${dot(MODIFIER_DIE_SET)}Blue = modifier: 1 but, 6 and`;
@@ -127,7 +133,7 @@ export function createToolsPanel(container: HTMLElement, handlers: ToolsPanelHan
       cardInfo.textContent =
         cardsLeft === 0
           ? 'No cards left. Reshuffle to draw again.'
-          : `${cardsLeft} of 52 cards left. Tap the deck to draw.`;
+          : `${cardsLeft} of 52 cards left. Tap the deck or the button to draw.`;
     },
   };
 }

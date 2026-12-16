@@ -186,3 +186,54 @@ export function scoreRoll(request: RollRequest, dice: readonly DieResult[]): Rol
     ...(hasPool ? { successes } : {}),
   };
 }
+
+/** What to do with extra (exploded) dice when dice are rethrown or removed. */
+export interface ExtraRemoval<T> {
+  /** Unlocked extras to remove: extras of rethrown or removed dice, recursively. */
+  remove: T[];
+  /** Locked extras whose parent is rethrown or removed: they stay, no longer tied to a parent. */
+  detach: T[];
+  /** Parents that stay unchanged but lose an extra: clear their "exploded" mark. */
+  unexplode: T[];
+}
+
+/**
+ * Plan the removal of extra dice. `parentOf` maps each extra die to the die that exploded.
+ * `rethrown`: dice that are thrown again (they stay). `drop`: unlocked extras to remove directly.
+ * A locked extra is never removed; its own extras stay tied to it.
+ */
+export function planExtraRemoval<T>(
+  parentOf: ReadonlyMap<T, T>,
+  rethrown: readonly T[],
+  drop: readonly T[],
+  isLocked: (die: T) => boolean,
+): ExtraRemoval<T> {
+  const removed = new Set<T>(drop);
+  const detach: T[] = [];
+  const queue = [...rethrown, ...drop];
+  while (queue.length > 0) {
+    const parent = queue.pop() as T;
+    for (const [child, p] of parentOf) {
+      if (p !== parent || removed.has(child)) continue;
+      if (isLocked(child)) {
+        if (!detach.includes(child)) detach.push(child);
+      } else {
+        removed.add(child);
+        queue.push(child);
+      }
+    }
+  }
+  const unexplode: T[] = [];
+  for (const die of removed) {
+    const parent = parentOf.get(die);
+    if (
+      parent !== undefined &&
+      !removed.has(parent) &&
+      !rethrown.includes(parent) &&
+      !unexplode.includes(parent)
+    ) {
+      unexplode.push(parent);
+    }
+  }
+  return { remove: [...removed], detach, unexplode };
+}
