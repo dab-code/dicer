@@ -8,6 +8,7 @@ import './style.css';
 import * as THREE from 'three';
 import { createRollController } from './app/rollController';
 import { createHistory } from './core/history';
+import { createPresetStore } from './core/presets';
 import { totalDiceCount } from './core/notation';
 import { createPhysicsWorld, PHYSICS_STEP_MS } from './physics/world';
 import { createSceneContext } from './scene/renderer';
@@ -112,12 +113,12 @@ async function main(): Promise<void> {
     },
   });
 
-  function doRoll(): void {
-    if (!picker) return;
+  function doRoll(request = picker?.getRequest()): void {
+    if (!request) return;
     $('#empty-hint').classList.add('hidden');
     toast.hide();
     emphasis.clear();
-    controller.roll(picker.getRequest());
+    controller.roll(request);
     needsRender = true;
   }
 
@@ -184,7 +185,14 @@ async function main(): Promise<void> {
     onHistory: () => historyModal.open(),
     onSettings: () => settingsModal.open(),
   });
-  picker = createPicker(dock.pickerContainer, dock.previewEl, updateControls);
+  picker = createPicker(dock.pickerContainer, dock.previewEl, updateControls, {
+    presets: createPresetStore(window.localStorage),
+    onQuickRoll(request) {
+      if (controller.isRolling()) return;
+      dock.close();
+      doRoll(request);
+    },
+  });
 
   function updateControls(): void {
     if (!picker) return; // picker calls this during its own setup

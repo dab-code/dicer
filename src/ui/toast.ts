@@ -1,5 +1,5 @@
-import { totalModifier } from '../core/notation';
-import type { RollResult } from '../core/types';
+import { normalizeRules } from '../core/rules';
+import { REQUEST_DIE_TYPES, type DieResult, type RollResult } from '../core/types';
 
 export interface Toast {
   show(result: RollResult): void;
@@ -38,13 +38,29 @@ export function createToast(container: HTMLElement): Toast {
 
   return {
     show(result) {
-      total.textContent = String(result.total);
+      const { request, successes } = result;
+      const rolled = REQUEST_DIE_TYPES.filter((t) => (request.counts[t] ?? 0) > 0);
+      const isPool = (t: (typeof rolled)[number]): boolean =>
+        normalizeRules(t, request.rules?.[t])?.successTarget !== undefined;
+      // a roll with only pool terms has no total: show the success count instead
+      const poolOnly = successes !== undefined && rolled.every(isPool);
+      total.textContent = String(poolOnly ? successes : result.total);
       notation.textContent = result.notation;
-      const values = result.dice
-        .map((d) => (d.parts ? `${d.parts.tens === 0 ? '00' : d.parts.tens}+${d.parts.units}` : String(d.value)))
-        .join(' · ');
-      const mod = totalModifier(result.request);
-      detail.textContent = `${values}${mod > 0 ? `  +${mod}` : mod < 0 ? `  −${-mod}` : ''}`;
+
+      detail.replaceChildren();
+      result.dice.forEach((d, i) => {
+        if (i > 0) detail.append(' · ');
+        detail.append(dieChip(d));
+      });
+      // pool terms add no modifier
+      const mod = rolled.reduce((sum, t) => sum + (isPool(t) ? 0 : request.modifiers[t] ?? 0), 0);
+      if (mod !== 0) detail.append(mod > 0 ? `  +${mod}` : `  −${-mod}`);
+      if (successes !== undefined) {
+        const s = document.createElement('span');
+        s.className = 'result-successes';
+        s.textContent = `  ${successes} ${successes === 1 ? 'success' : 'successes'}`;
+        detail.append(s);
+      }
 
       el.classList.remove('visible');
       void el.offsetWidth; // restart the slide-in transition
@@ -52,4 +68,26 @@ export function createToast(container: HTMLElement): Toast {
     },
     hide,
   };
+}
+
+/** One die value: dropped dice are struck through, ! = exploded, ↻ = rerolled. */
+function dieChip(d: DieResult): HTMLElement {
+  const el = document.createElement('span');
+  el.className = 'result-die';
+  el.classList.toggle('dropped', !!d.dropped);
+  el.classList.toggle('success', !!d.success);
+  el.textContent = d.parts
+    ? `${d.parts.tens === 0 ? '00' : d.parts.tens}+${d.parts.units}`
+    : String(d.value);
+  if (d.exploded) el.append(mark('!', 'exploded'));
+  if (d.rerolled) el.append(mark('↻', 'rerolled'));
+  return el;
+}
+
+function mark(sign: string, title: string): HTMLElement {
+  const el = document.createElement('span');
+  el.className = 'result-mark';
+  el.textContent = sign;
+  el.title = title;
+  return el;
 }

@@ -1,13 +1,8 @@
 import type * as THREE from 'three';
 import type { HistoryStore } from '../core/history';
-import {
-  computeTotal,
-  d10Value,
-  formatNotation,
-  percentileValue,
-  totalModifier,
-} from '../core/notation';
+import { d10Value, formatNotation, percentileValue } from '../core/notation';
 import { randRange, type Rng } from '../core/random';
+import { decideSettled, scoreRoll } from '../core/rules';
 import {
   REQUEST_DIE_TYPES,
   type DieResult,
@@ -75,6 +70,10 @@ export function createRollController(deps: RollControllerDeps): RollController {
     dice = [];
   }
 
+  // Rule state per die (reroll 1s, explode). Each roll makes new dice, so no reset is needed.
+  const ruleFlags = new WeakMap<DieInstance, { rerolled?: boolean; exploded?: boolean }>();
+  const extraDice = new WeakSet<DieInstance>();
+
   function expand(req: RollRequest): DieInstance[] {
     const spawned: DieInstance[] = [];
     let nextPair = 1;
@@ -121,6 +120,7 @@ export function createRollController(deps: RollControllerDeps): RollController {
     const read = readFace(die.spec, die.body.rotation());
     if (read.kind === 'ok') {
       die.read = read;
+      applyRules(die);
     } else if (die.nudges < MAX_NUDGES) {
       nudge(die);
     } else if (die.rerolls < MAX_REROLLS) {
@@ -130,6 +130,36 @@ export function createRollController(deps: RollControllerDeps): RollController {
     } else {
       die.read = read; // never deadlock — accept the best face
     }
+  }
+
+  /** Rule steps 1-2 (rules.ts): rethrow a 1 once, or add an extra die on a max. Not for d100. */
+  function applyRules(die: DieInstance): void {
+    if (!request || !die.read || die.pairId !== null) return;
+    const type = die.requestType;
+    const value = type === 'd10' ? d10Value(die.read.value) : die.read.value;
+    const flags = ruleFlags.get(die) ?? {};
+    const extras = dice.filter((d) => d.requestType === type && extraDice.has(d)).length;
+    const decision = decideSettled(type, request.rules?.[type], value, !!flags.rerolled, extras);
+    if (decision === 'rethrow') {
+      ruleFlags.set(die, { ...flags, rerolled: true });
+      die.nudges = 0;
+      die.rerolls = 0;
+      rethrowSingle(die, rng); // read = null: the roll waits for the new value
+    } else if (decision === 'extra') {
+      ruleFlags.set(die, { ...flags, exploded: true });
+      const extra = createDie(die.spec.type, type, null, scene, physics);
+      extraDice.add(extra);
+      dice.push(extra); // tick() also reaches it in this loop, so the roll waits for it
+      rethrowSingle(extra, rng);
+    }
+  }
+
+  function ruleMarks(die: DieInstance): Pick<DieResult, 'rerolled' | 'exploded'> {
+    const flags = ruleFlags.get(die);
+    return {
+      ...(flags?.rerolled ? { rerolled: true } : {}),
+      ...(flags?.exploded ? { exploded: true } : {}),
+    };
   }
 
   function finalize(): void {
@@ -150,16 +180,20 @@ export function createRollController(deps: RollControllerDeps): RollController {
           parts: { tens: value, units },
         });
       } else if (die.requestType === 'd10') {
-        results.push({ type: 'd10', value: d10Value(value) });
+        results.push({ type: 'd10', value: d10Value(value), ...ruleMarks(die) });
       } else {
-        results.push({ type: die.requestType, value });
+        results.push({ type: die.requestType, value, ...ruleMarks(die) });
       }
     }
+    // extra (exploded) dice are appended to `dice`; keep each term together (stable sort)
+    results.sort((a, b) => REQUEST_DIE_TYPES.indexOf(a.type) - REQUEST_DIE_TYPES.indexOf(b.type));
+    const score = scoreRoll(request, results);
     const result: RollResult = {
       request,
       notation: formatNotation(request),
-      dice: results,
-      total: computeTotal(results, totalModifier(request)),
+      dice: score.dice,
+      total: score.total,
+      ...(score.successes !== undefined ? { successes: score.successes } : {}),
       timestamp: Date.now(),
     };
     history.add(result);
@@ -170,7 +204,7 @@ export function createRollController(deps: RollControllerDeps): RollController {
   return {
     roll(req) {
       removeAllDice();
-      request = { counts: { ...req.counts }, modifiers: { ...req.modifiers } };
+      request = { counts: { ...req.counts }, modifiers: { ...req.modifiers }, ...(req.rules ? { rules: structuredClone(req.rules) } : {}) };
       dice = expand(request);
       if (dice.length === 0) return;
       throwDice(dice, rng);
@@ -187,6 +221,7 @@ export function createRollController(deps: RollControllerDeps): RollController {
       if (rolling || !die.read || !dice.includes(die)) return false;
       die.nudges = 0;
       die.rerolls = 0; // fresh cocked-recovery budget
+      ruleFlags.delete(die); // a fresh throw: reroll 1s and explode apply again; finalize re-scores
       rethrowSingle(die, rng); // resets tracker, read = null, captures transform
       setRolling(true);
       return true;
