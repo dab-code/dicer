@@ -29,6 +29,32 @@ export const DICE_SETS: DiceSet[] = [
 
 export const DEFAULT_SET_ID = 'ink';
 
+/** Surface finish; combines with any colour set. */
+export interface DiceMaterial {
+  id: string;
+  name: string;
+}
+
+export const DICE_MATERIALS: DiceMaterial[] = [
+  { id: 'plastic', name: 'Plastic' },
+  { id: 'metal', name: 'Metal' },
+  { id: 'resin', name: 'Resin' },
+  { id: 'stone', name: 'Stone' },
+];
+
+export const DEFAULT_MATERIAL_ID = 'plastic';
+
+export function getDiceMaterial(id: string): DiceMaterial {
+  return DICE_MATERIALS.find((m) => m.id === id) ?? DICE_MATERIALS[0]!;
+}
+
+// Generated reflection map (set once by the renderer); metal and resin use it.
+let environment: THREE.Texture | null = null;
+
+export function setDiceEnvironment(texture: THREE.Texture): void {
+  environment = texture;
+}
+
 export function getDiceSet(id: string): DiceSet {
   return DICE_SETS.find((set) => set.id === id) ?? DICE_SETS[0]!;
 }
@@ -102,15 +128,44 @@ function drawLabel(
   ctx.restore();
 }
 
-export function createDieTexture(spec: DieSpec, set: DiceSet): THREE.CanvasTexture {
+/** Base and number colour for a finish; the number always contrasts the base. */
+function lookFor(spec: DieSpec, set: DiceSet, materialId: string): { base: string; text: string } {
+  const base = baseFor(spec, set);
+  if (materialId === 'plastic') return { base, text: set.text };
+  // metal reflects dark surroundings, so lift it; stone is chalky
+  const adjusted =
+    materialId === 'metal' ? shade(base, 0.28) : materialId === 'stone' ? shade(base, 0.12) : base;
+  return { base: adjusted, text: isLight(adjusted) ? '#1a1a1d' : '#ffffff' };
+}
+
+/** Random light and dark specks, drawn under the numbers. */
+function paintSpeckle(ctx: CanvasRenderingContext2D, base: string): void {
+  ctx.globalAlpha = 0.55;
+  for (let i = 0; i < 9000; i++) {
+    const amount = (Math.random() * 0.25 + 0.05) * (Math.random() < 0.5 ? 1 : -1);
+    ctx.fillStyle = shade(base, amount);
+    const r = Math.random() * 3.5 + 0.8;
+    ctx.beginPath();
+    ctx.arc(Math.random() * ATLAS_SIZE, Math.random() * ATLAS_SIZE, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+export function createDieTexture(
+  spec: DieSpec,
+  set: DiceSet,
+  materialId = DEFAULT_MATERIAL_ID,
+): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = ATLAS_SIZE;
   canvas.height = ATLAS_SIZE;
   const ctx = canvas.getContext('2d')!;
-  const base = baseFor(spec, set);
+  const { base, text } = lookFor(spec, set, materialId);
 
   ctx.fillStyle = base;
   ctx.fillRect(0, 0, ATLAS_SIZE, ATLAS_SIZE);
+  if (materialId === 'stone') paintSpeckle(ctx, base);
 
   for (let f = 0; f < spec.sides; f++) {
     const layout = computeFaceLayout(spec, f);
@@ -137,7 +192,7 @@ export function createDieTexture(spec: DieSpec, set: DiceSet): THREE.CanvasTextu
           p.x,
           p.y,
           inradiusPx * 0.52,
-          set.text,
+          text,
           canvasAngle + Math.PI / 2,
         );
       });
@@ -145,7 +200,7 @@ export function createDieTexture(spec: DieSpec, set: DiceSet): THREE.CanvasTextu
       const p = toCanvas(layout.centroid);
       const isTwoDigit = spec.faceLabels[f]!.length > 1;
       const fontPx = inradiusPx * (isTwoDigit ? 0.95 : 1.25);
-      drawLabel(ctx, spec.faceLabels[f]!, p.x, p.y, fontPx, set.text);
+      drawLabel(ctx, spec.faceLabels[f]!, p.x, p.y, fontPx, text);
     }
   }
 
@@ -155,10 +210,37 @@ export function createDieTexture(spec: DieSpec, set: DiceSet): THREE.CanvasTextu
   return texture;
 }
 
-export function createDieMaterial(spec: DieSpec, set: DiceSet): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({
-    map: createDieTexture(spec, set),
-    roughness: 0.35,
-    metalness: 0.05,
-  });
+export function createDieMaterial(
+  spec: DieSpec,
+  set: DiceSet,
+  materialId = DEFAULT_MATERIAL_ID,
+): THREE.MeshStandardMaterial {
+  const map = createDieTexture(spec, set, materialId);
+  switch (materialId) {
+    case 'metal':
+      return new THREE.MeshStandardMaterial({
+        map,
+        roughness: 0.28,
+        metalness: 0.9,
+        envMap: environment,
+        envMapIntensity: 1,
+      });
+    case 'resin':
+      // transparency + clearcoat: far cheaper than transmission
+      return new THREE.MeshPhysicalMaterial({
+        map,
+        roughness: 0.15,
+        metalness: 0,
+        transparent: true,
+        opacity: 0.86,
+        clearcoat: 1,
+        clearcoatRoughness: 0.05,
+        envMap: environment,
+        envMapIntensity: 0.6,
+      });
+    case 'stone':
+      return new THREE.MeshStandardMaterial({ map, roughness: 0.95, metalness: 0 });
+    default:
+      return new THREE.MeshStandardMaterial({ map, roughness: 0.35, metalness: 0.05 });
+  }
 }

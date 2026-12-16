@@ -12,9 +12,14 @@ import { totalDiceCount } from './core/notation';
 import { createPhysicsWorld, PHYSICS_STEP_MS } from './physics/world';
 import { createSceneContext } from './scene/renderer';
 import { addTable } from './scene/table';
-import { getDieMaterial, setActiveDiceSet } from './dice/diceFactory';
+import {
+  getDieMaterial,
+  pruneDieMaterials,
+  setActiveDiceMaterial,
+  setActiveDiceSet,
+} from './dice/diceFactory';
 import { createDebugOverlay, type DebugOverlay } from './ui/debugOverlay';
-import { loadDiceSetId } from './ui/diceSetPicker';
+import { loadDiceMaterialId, loadDiceSetId } from './ui/diceSetPicker';
 import { createHistoryModal } from './ui/historyModal';
 import { createMobileDock } from './ui/mobileDock';
 import { createSettingsModal } from './ui/settingsModal';
@@ -88,6 +93,7 @@ async function main(): Promise<void> {
 
   const initialSetId = loadDiceSetId();
   setActiveDiceSet(initialSetId);
+  setActiveDiceMaterial(loadDiceMaterialId());
 
   const settingsModal = createSettingsModal(document.body, {
     diceSetId: initialSetId,
@@ -97,6 +103,7 @@ async function main(): Promise<void> {
       setActiveDiceSet(setId);
       // re-skin any dice already on the table
       for (const die of controller.dice()) die.mesh.material = getDieMaterial(die.spec);
+      pruneDieMaterials();
       needsRender = true;
     },
     onTrayColor(color) {

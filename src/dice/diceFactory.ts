@@ -6,7 +6,13 @@ import type { PhysicsWorld } from '../physics/world';
 import type { FaceRead } from './faceReader';
 import { DIE_SPECS, type DieSpec } from './geometryData';
 import { buildDieGeometry } from './diceGeometry';
-import { createDieMaterial, getDiceSet, DEFAULT_SET_ID } from './textures';
+import {
+  createDieMaterial,
+  getDiceSet,
+  getDiceMaterial,
+  DEFAULT_SET_ID,
+  DEFAULT_MATERIAL_ID,
+} from './textures';
 
 export const DIE_RADIUS = 1.15;
 
@@ -30,20 +36,39 @@ export interface DieInstance {
 }
 
 const geometryCache = new Map<PhysicalDieType, THREE.BufferGeometry>();
-// materials are cached per colorway and die type: "ink:d20"
+// materials are cached per colorway, finish and die type: "ink:metal:d20"
 const materialCache = new Map<string, THREE.MeshStandardMaterial>();
 
 let activeSetId = DEFAULT_SET_ID;
+let activeMaterialId = DEFAULT_MATERIAL_ID;
+
+export function setActiveDiceMaterial(id: string): void {
+  activeMaterialId = getDiceMaterial(id).id;
+}
+
+/**
+ * Dispose cached materials (and their textures) that are not the active
+ * look. Call after re-skinning the dice on the table.
+ */
+export function pruneDieMaterials(): void {
+  const prefix = `${activeSetId}:${activeMaterialId}:`;
+  for (const [key, material] of materialCache) {
+    if (key.startsWith(prefix)) continue;
+    material.map?.dispose();
+    material.dispose();
+    materialCache.delete(key);
+  }
+}
 
 export function setActiveDiceSet(id: string): void {
   activeSetId = getDiceSet(id).id;
 }
 
 export function getDieMaterial(spec: DieSpec): THREE.MeshStandardMaterial {
-  const key = `${activeSetId}:${spec.type}`;
+  const key = `${activeSetId}:${activeMaterialId}:${spec.type}`;
   let material = materialCache.get(key);
   if (!material) {
-    material = createDieMaterial(spec, getDiceSet(activeSetId));
+    material = createDieMaterial(spec, getDiceSet(activeSetId), activeMaterialId);
     materialCache.set(key, material);
   }
   return material;

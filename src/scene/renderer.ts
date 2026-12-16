@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { TABLE } from '../physics/world';
+import { setDiceEnvironment } from '../dice/textures';
 
 export interface SceneContext {
   scene: THREE.Scene;
@@ -24,6 +26,14 @@ export function createSceneContext(container: HTMLElement): SceneContext {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#faf9f6');
+
+  // generated reflection map for metal/resin dice; not set on the scene, so
+  // plain materials look the same as before
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const room = new RoomEnvironment();
+  setDiceEnvironment(pmrem.fromScene(room, 0.04).texture);
+  room.dispose();
+  pmrem.dispose();
 
   const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
 

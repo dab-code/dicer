@@ -501,6 +501,24 @@ button:disabled {
   box-shadow: 0 0 0 2px var(--ink);
 }
 
+.material-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.dice-material {
+  flex: 1;
+  padding: 6px 0;
+  border-radius: 8px;
+  font-size: 13px;
+  border: 1px solid var(--hairline);
+}
+
+.dice-material.selected {
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
 /* ---- sheet footer actions ---- */
 
 .dock-clear {
