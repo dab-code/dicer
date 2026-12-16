@@ -1,9 +1,43 @@
-// Synthesized dice "clack": a short burst of band-passed noise. No audio files.
+// Synthesized dice "tap": soft low-passed noise plus a short low thump, like a
+// plastic die on felt or wood. No audio files.
 // The AudioContext is created/resumed only from unlock(), which the caller
 // runs on a user gesture (browser autoplay rule).
 
+// --- Tuning values. Change these numbers to retune the sound. ---
 const MAX_VOICES = 8;
-const NOISE_SEC = 0.25;
+const MASTER_GAIN = 0.6;
+const NOISE_SEC = 0.25; // length of the shared noise buffer
+
+// Shared envelope
+const ATTACK_SEC = 0.002; // linear ramp up, no click transient
+const END_LEVEL = 0.0001; // exponential decay target
+
+// Noise layer: only a quiet, soft attack under the body. Band-pass with low Q: no ringing.
+const NOISE_CENTER_MIN_HZ = 600; // strength 0
+const NOISE_CENTER_MAX_HZ = 1300; // strength 1 (a little brighter)
+const NOISE_Q_MIN = 0.5;
+const NOISE_Q_MAX = 0.9;
+const NOISE_DECAY_MIN_SEC = 0.015; // strength 0
+const NOISE_DECAY_MAX_SEC = 0.025; // strength 1
+const NOISE_PEAK_MIN = 0.015; // strength 0 (quiet)
+const NOISE_PEAK_RANGE = 0.2; // added at strength 1, scaled by VOLUME_CURVE
+
+// Body layer (the "dook"): main part of the hit. Round sine knock, energy
+// at 300-550 Hz so phone speakers (weak below 200 Hz) reproduce it.
+const BODY_START_MIN_HZ = 460; // strength 0
+const BODY_START_MAX_HZ = 540; // strength 1
+const BODY_END_HZ = 280; // pitch drops fast to this
+const BODY_PITCH_DROP_SEC = 0.025;
+const BODY_DECAY_SEC = 0.05;
+const BODY_PEAK_MIN = 0.1;
+const BODY_PEAK_RANGE = 0.8;
+
+// Strength to volume. 1 is linear, 2 is quadratic (light hits very quiet).
+const VOLUME_CURVE = 1.6;
+// Per-hit random variation: pitch/band factor is 1 +/- JITTER.
+const JITTER = 0.15;
+// Hit length cap, so noise start() and oscillator stop() end together.
+const HIT_SEC = 0.07;
 
 export interface DiceSound {
   /** Create or resume the AudioContext. Call from a user gesture handler. */
@@ -12,6 +46,8 @@ export interface DiceSound {
   /** Play one impact. strength 0..1. */
   clack(strength: number): void;
 }
+
+const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 
 export function createDiceSound(): DiceSound {
   let ctx: AudioContext | null = null;
@@ -25,7 +61,7 @@ export function createDiceSound(): DiceSound {
     if (!Ctor) return;
     ctx = new Ctor();
     master = ctx.createGain();
-    master.gain.value = 0.6;
+    master.gain.value = MASTER_GAIN;
     // light compression so many simultaneous hits do not clip
     const comp = ctx.createDynamicsCompressor();
     master.connect(comp).connect(ctx.destination);
@@ -52,32 +88,52 @@ export function createDiceSound(): DiceSound {
     clack(strength) {
       if (!enabled || !ctx || !master || !noise || ctx.state !== 'running') return;
       if (voices >= MAX_VOICES) return;
+      const s = Math.min(1, Math.max(0, strength));
       const t = ctx.currentTime;
-      const jitter = 0.85 + Math.random() * 0.3; // per-hit variation
+      const jitter = 1 - JITTER + Math.random() * 2 * JITTER; // per-hit variation
+      const vol = Math.pow(s, VOLUME_CURVE);
 
+      // noise layer: strength changes mostly volume, a little brightness
       const src = ctx.createBufferSource();
       src.buffer = noise;
       src.playbackRate.value = jitter;
 
-      // harder hits are brighter and louder
       const filter = ctx.createBiquadFilter();
       filter.type = 'bandpass';
-      filter.frequency.value = (1400 + strength * 3200) * jitter;
-      filter.Q.value = 2.5 + Math.random() * 3;
+      filter.frequency.value = lerp(NOISE_CENTER_MIN_HZ, NOISE_CENTER_MAX_HZ, s) * jitter;
+      filter.Q.value = lerp(NOISE_Q_MIN, NOISE_Q_MAX, Math.random());
 
-      const gain = ctx.createGain();
-      const peak = 0.08 + strength * strength * 0.9;
-      const decay = 0.035 + strength * 0.05;
-      gain.gain.setValueAtTime(peak, t);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+      const noiseDecay = lerp(NOISE_DECAY_MIN_SEC, NOISE_DECAY_MAX_SEC, s);
+      const noiseGain = ctx.createGain();
+      noiseGain.gain.setValueAtTime(END_LEVEL, t);
+      noiseGain.gain.linearRampToValueAtTime(NOISE_PEAK_MIN + vol * NOISE_PEAK_RANGE, t + ATTACK_SEC);
+      noiseGain.gain.exponentialRampToValueAtTime(END_LEVEL, t + ATTACK_SEC + noiseDecay);
 
-      src.connect(filter).connect(gain).connect(master);
+      // body layer: pitched knock with fast pitch drop (main part)
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(lerp(BODY_START_MIN_HZ, BODY_START_MAX_HZ, s) * jitter, t);
+      osc.frequency.exponentialRampToValueAtTime(BODY_END_HZ * jitter, t + BODY_PITCH_DROP_SEC);
+
+      const bodyGain = ctx.createGain();
+      bodyGain.gain.setValueAtTime(END_LEVEL, t);
+      bodyGain.gain.linearRampToValueAtTime(BODY_PEAK_MIN + vol * BODY_PEAK_RANGE, t + ATTACK_SEC);
+      bodyGain.gain.exponentialRampToValueAtTime(END_LEVEL, t + ATTACK_SEC + BODY_DECAY_SEC);
+
+      src.connect(filter).connect(noiseGain).connect(master);
+      osc.connect(bodyGain).connect(master);
       voices++;
       src.onended = () => {
         voices--;
-        gain.disconnect();
+        filter.disconnect();
+        noiseGain.disconnect();
       };
-      src.start(t, Math.random() * (NOISE_SEC - 0.1), decay + 0.01);
+      osc.onended = () => {
+        bodyGain.disconnect();
+      };
+      src.start(t, Math.random() * (NOISE_SEC - HIT_SEC), HIT_SEC);
+      osc.start(t);
+      osc.stop(t + HIT_SEC);
     },
   };
 }
