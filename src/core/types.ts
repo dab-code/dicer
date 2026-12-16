@@ -14,10 +14,24 @@ export const REQUEST_DIE_TYPES: readonly RequestDieType[] = [
   'd100',
 ];
 
+/** Optional rules for one die-type term. See rules.ts for order and semantics. */
+export interface TermRules {
+  /** Keep only the highest or lowest `count` dice of the term; the rest are dropped. */
+  keep?: { mode: 'highest' | 'lowest'; count: number };
+  /** A die showing its maximum adds one extra die to the term (not for d100). */
+  explode?: boolean;
+  /** A die showing 1 is rethrown one time (not for d100). */
+  rerollOnes?: boolean;
+  /** Success pool: dice with value >= target count as successes; the term adds no total. */
+  successTarget?: number;
+}
+
 export interface RollRequest {
   counts: Partial<Record<RequestDieType, number>>;
   /** Flat bonus per die type, applied once per type (e.g. 2d6+3 adds 3 once). */
   modifiers: Partial<Record<RequestDieType, number>>;
+  /** Optional rules per die type. */
+  rules?: Partial<Record<RequestDieType, TermRules>>;
 }
 
 /** One scored die in a finished roll. For d100, `parts` holds the tens/units digits. */
@@ -25,6 +39,14 @@ export interface DieResult {
   type: RequestDieType;
   value: number;
   parts?: { tens: number; units: number };
+  /** Dropped by keep highest/lowest; does not count. */
+  dropped?: boolean;
+  /** This die showed its maximum and triggered an extra die. */
+  exploded?: boolean;
+  /** This die was rethrown once (reroll 1s); `value` is the second value. */
+  rerolled?: boolean;
+  /** Counts as a success in a success pool. */
+  success?: boolean;
 }
 
 export interface RollResult {
@@ -32,6 +54,8 @@ export interface RollResult {
   notation: string;
   dice: DieResult[];
   total: number;
+  /** Total successes over all success-pool terms. Absent when no term is a pool. */
+  successes?: number;
   timestamp: number;
 }
 
