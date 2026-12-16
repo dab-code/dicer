@@ -13,11 +13,16 @@ import { totalDiceCount } from './core/notation';
 import { createPhysicsWorld, PHYSICS_STEP_MS } from './physics/world';
 import { createSceneContext } from './scene/renderer';
 import { addTable } from './scene/table';
+import type { ThrowOptions } from './physics/throwDice';
+import { computeFlick, type PointerSample } from './input/flick';
+import { createShakeDetector, linearMagnitude } from './input/shake';
+import { createLockMarks } from './scene/lockMarks';
 import {
   getDieMaterial,
   pruneDieMaterials,
   setActiveDiceMaterial,
   setActiveDiceSet,
+  type DieInstance,
 } from './dice/diceFactory';
 import { createDebugOverlay, type DebugOverlay } from './ui/debugOverlay';
 import { loadDiceMaterialId, loadDiceSetId } from './ui/diceSetPicker';
@@ -76,8 +81,10 @@ async function main(): Promise<void> {
   // --- feel: sound, haptics, result emphasis ---
   const SOUND_KEY = 'dicer3d.sound';
   const HAPTICS_KEY = 'dicer3d.haptics';
+  const SHAKE_KEY = 'dicer3d.shake';
   const soundOn = window.localStorage.getItem(SOUND_KEY) !== 'off';
   const hapticsOn = window.localStorage.getItem(HAPTICS_KEY) !== 'off';
+  let shakeOn = window.localStorage.getItem(SHAKE_KEY) !== 'off';
   const saveFlag = (key: string, on: boolean): void => {
     try {
       window.localStorage.setItem(key, on ? 'on' : 'off');
@@ -113,12 +120,15 @@ async function main(): Promise<void> {
     },
   });
 
-  function doRoll(request = picker?.getRequest()): void {
-    if (!request) return;
+  /** Roll the picker selection (Roll button, shake, flick) or a given request (Adv/Dis). */
+  function doRoll(opts?: ThrowOptions, request = picker?.getRequest()): void {
+    if (!request || controller.isRolling()) return;
+    if (totalDiceCount(request) === 0) return;
+    controller.roll(request, opts);
+    if (!controller.isRolling()) return; // all dice locked
     $('#empty-hint').classList.add('hidden');
     toast.hide();
     emphasis.clear();
-    controller.roll(request);
     needsRender = true;
   }
 
@@ -140,6 +150,7 @@ async function main(): Promise<void> {
     trayImage,
     sound: soundOn,
     haptics: hapticsOn,
+    shake: shakeOn,
     onSound(on) {
       sound.setEnabled(on);
       if (on) sound.unlock();
@@ -148,6 +159,19 @@ async function main(): Promise<void> {
     onHaptics(on) {
       setHapticsEnabled(on);
       saveFlag(HAPTICS_KEY, on);
+    },
+    onShake(on) {
+      shakeOn = on;
+      saveFlag(SHAKE_KEY, on);
+      // iOS Safari needs a permission call inside a user gesture; Android has none
+      const motion = window.DeviceMotionEvent as unknown as
+        | { requestPermission?: () => Promise<string> }
+        | undefined;
+      if (on && typeof motion?.requestPermission === 'function') {
+        motion.requestPermission().catch(() => {
+          // denied: shake stays silent, the other inputs still work
+        });
+      }
     },
     onDiceSet(setId) {
       setActiveDiceSet(setId);
@@ -180,7 +204,7 @@ async function main(): Promise<void> {
 
   const historyModal = createHistoryModal(document.body, history);
   const dock = createMobileDock($('#dock'), {
-    onRoll: doRoll,
+    onRoll: () => doRoll(),
     onClear: doClear,
     onHistory: () => historyModal.open(),
     onSettings: () => settingsModal.open(),
@@ -190,7 +214,7 @@ async function main(): Promise<void> {
     onQuickRoll(request) {
       if (controller.isRolling()) return;
       dock.close();
-      doRoll(request);
+      doRoll(undefined, request);
     },
   });
 
@@ -203,34 +227,149 @@ async function main(): Promise<void> {
   }
   updateControls();
 
-  // click/tap a settled die to reroll just that one (others keep their faces)
+  // --- gestures on the table ---
+  // tap a settled die: reroll it; long-press a settled die: lock/unlock it;
+  // drag on the empty table and release: flick-throw the picker selection
+  const LONG_PRESS_MS = 450;
+  const TAP_SLOP_PX = 8;
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
+  const tablePlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const canvas = sceneCtx.renderer.domElement;
 
-  function dieAt(event: { clientX: number; clientY: number }) {
-    if (controller.isRolling()) return null;
+  function aim(x: number, y: number): void {
     const rect = canvas.getBoundingClientRect();
-    pointer.set(
-      ((event.clientX - rect.left) / rect.width) * 2 - 1,
-      -((event.clientY - rect.top) / rect.height) * 2 + 1,
-    );
+    pointer.set(((x - rect.left) / rect.width) * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1);
     raycaster.setFromCamera(pointer, sceneCtx.camera);
+  }
+
+  function dieAt(event: { clientX: number; clientY: number }): DieInstance | null {
+    if (controller.isRolling()) return null;
+    aim(event.clientX, event.clientY);
     const hit = raycaster.intersectObjects(controller.dice().map((die) => die.mesh))[0];
     return hit ? (controller.dice().find((die) => die.mesh === hit.object) ?? null) : null;
   }
 
-  canvas.addEventListener('click', (event) => {
-    const die = dieAt(event);
-    if (die) emphasis.clear();
-    if (die && controller.rerollDie(die)) {
-      toast.hide();
+  function tablePoint(x: number, y: number): THREE.Vector3 | null {
+    aim(x, y);
+    return raycaster.ray.intersectPlane(tablePlane, new THREE.Vector3());
+  }
+
+  type Gesture =
+    | {
+        kind: 'die';
+        pointerId: number;
+        die: DieInstance;
+        x: number;
+        y: number;
+        timer: number;
+        // moved past the slop, or the long-press fired: no tap
+        spent: boolean;
+      }
+    | { kind: 'flick'; pointerId: number; samples: PointerSample[] };
+  let gesture: Gesture | null = null;
+
+  function endGesture(): void {
+    if (gesture?.kind === 'die') window.clearTimeout(gesture.timer);
+    gesture = null;
+  }
+
+  function onLongPress(): void {
+    if (gesture?.kind !== 'die' || gesture.spent) return;
+    gesture.spent = true;
+    if (controller.toggleLock(gesture.die)) {
+      void hapticImpact();
       needsRender = true;
+    }
+  }
+
+  function flick(samples: PointerSample[]): void {
+    const result = computeFlick(samples);
+    const last = samples[samples.length - 1];
+    if (!result || !last) return;
+    // screen direction → table direction: project two points onto the table
+    const a = tablePoint(last.x, last.y);
+    const b = tablePoint(last.x + result.dirX * 40, last.y + result.dirY * 40);
+    if (!a || !b) return;
+    doRoll({ direction: { x: b.x - a.x, z: b.z - a.z }, strength: result.strength });
+  }
+
+  canvas.addEventListener('pointerdown', (event) => {
+    if (!event.isPrimary || event.button !== 0) return;
+    endGesture();
+    if (controller.isRolling()) return;
+    canvas.setPointerCapture(event.pointerId);
+    const die = dieAt(event);
+    if (die) {
+      gesture = {
+        kind: 'die',
+        pointerId: event.pointerId,
+        die,
+        x: event.clientX,
+        y: event.clientY,
+        timer: window.setTimeout(onLongPress, LONG_PRESS_MS),
+        spent: false,
+      };
+    } else {
+      gesture = {
+        kind: 'flick',
+        pointerId: event.pointerId,
+        samples: [{ x: event.clientX, y: event.clientY, t: event.timeStamp }],
+      };
     }
   });
 
   canvas.addEventListener('pointermove', (event) => {
-    canvas.style.cursor = dieAt(event) ? 'pointer' : '';
+    if (!gesture) {
+      canvas.style.cursor = dieAt(event) ? 'pointer' : '';
+      return;
+    }
+    if (event.pointerId !== gesture.pointerId) return;
+    if (gesture.kind === 'flick') {
+      gesture.samples.push({ x: event.clientX, y: event.clientY, t: event.timeStamp });
+    } else if (
+      !gesture.spent &&
+      Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) > TAP_SLOP_PX
+    ) {
+      gesture.spent = true;
+      window.clearTimeout(gesture.timer);
+    }
+  });
+
+  canvas.addEventListener('pointerup', (event) => {
+    const g = gesture;
+    if (!g || event.pointerId !== g.pointerId) return;
+    endGesture();
+    if (g.kind === 'flick') {
+      g.samples.push({ x: event.clientX, y: event.clientY, t: event.timeStamp });
+      flick(g.samples);
+    } else if (!g.spent && !controller.isLocked(g.die)) {
+      emphasis.clear();
+      if (controller.rerollDie(g.die)) {
+        toast.hide();
+        needsRender = true;
+      }
+    }
+  });
+
+  canvas.addEventListener('pointercancel', (event) => {
+    if (event.pointerId === gesture?.pointerId) endGesture();
+  });
+  // no long-press context menu on the table
+  canvas.addEventListener('contextmenu', (event) => event.preventDefault());
+
+  const lockMarks = createLockMarks(sceneCtx.scene);
+
+  // --- shake to roll ---
+  const shake = createShakeDetector();
+  window.addEventListener('devicemotion', (event) => {
+    if (!shakeOn || document.hidden) return;
+    const strength = shake.push(
+      linearMagnitude(event.acceleration, event.accelerationIncludingGravity),
+      event.timeStamp,
+    );
+    // not while a dialog (settings, history) is open
+    if (strength !== null && !document.querySelector('dialog[open]')) doRoll({ strength });
   });
 
   // portrait views the table from a 90° azimuth — spin the tray logo to match
@@ -271,6 +410,9 @@ async function main(): Promise<void> {
     }
 
     if (emphasis.update(now)) needsRender = true;
+    if (lockMarks.sync(controller.dice().filter((die) => controller.isLocked(die)))) {
+      needsRender = true;
+    }
 
     if (needsRender) {
       sceneCtx.render();

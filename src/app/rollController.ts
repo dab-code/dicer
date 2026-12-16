@@ -19,7 +19,7 @@ import {
 } from '../dice/diceFactory';
 import { readFace } from '../dice/faceReader';
 import { resetSettleTracker, tickSettle } from '../physics/settle';
-import { rethrowSingle, throwDice } from '../physics/throwDice';
+import { holdDie, rethrowSingle, throwDice, type ThrowOptions } from '../physics/throwDice';
 import type { PhysicsWorld } from '../physics/world';
 
 const MAX_NUDGES = 2;
@@ -35,12 +35,19 @@ export interface RollControllerDeps {
 }
 
 export interface RollController {
-  roll(request: RollRequest): void;
+  /**
+   * Throw the request. With locked dice and the same request, throws only the
+   * unlocked dice (nothing if all are locked); else replaces all dice.
+   */
+  roll(request: RollRequest, opts?: ThrowOptions): void;
   /** Re-throw the last request. Returns false if there is none. */
   reroll(): boolean;
   /** Rethrow one settled die, keeping the rest. Returns false if unavailable. */
   rerollDie(die: DieInstance): boolean;
   clear(): void;
+  /** Lock or unlock a settled die (a d100 pair locks together). Returns false if unavailable. */
+  toggleLock(die: DieInstance): boolean;
+  isLocked(die: DieInstance): boolean;
   /** Advance settle/read logic; call once per physics step. */
   tick(dtMs: number): void;
   /** Apply interpolated transforms to meshes; call once per rendered frame. */
@@ -57,6 +64,7 @@ export function createRollController(deps: RollControllerDeps): RollController {
   let dice: DieInstance[] = [];
   let rolling = false;
   let request: RollRequest | null = null;
+  const locked = new Set<DieInstance>();
 
   function setRolling(value: boolean): void {
     if (rolling !== value) {
@@ -68,6 +76,7 @@ export function createRollController(deps: RollControllerDeps): RollController {
   function removeAllDice(): void {
     for (const die of dice) disposeDie(die, scene, physics);
     dice = [];
+    locked.clear();
   }
 
   // Rule state per die (reroll 1s, explode). Each roll makes new dice, so no reset is needed.
@@ -202,12 +211,23 @@ export function createRollController(deps: RollControllerDeps): RollController {
   }
 
   return {
-    roll(req) {
+    roll(req, opts) {
+      if (locked.size > 0 && request && formatNotation(req) === formatNotation(request)) {
+        const free = dice.filter((die) => !locked.has(die));
+        if (rolling || free.length === 0) return;
+        for (const die of free) {
+          die.nudges = 0;
+          die.rerolls = 0;
+        }
+        throwDice(free, rng, opts);
+        setRolling(true);
+        return;
+      }
       removeAllDice();
       request = { counts: { ...req.counts }, modifiers: { ...req.modifiers }, ...(req.rules ? { rules: structuredClone(req.rules) } : {}) };
       dice = expand(request);
       if (dice.length === 0) return;
-      throwDice(dice, rng);
+      throwDice(dice, rng, opts);
       setRolling(true);
     },
 
@@ -218,7 +238,7 @@ export function createRollController(deps: RollControllerDeps): RollController {
     },
 
     rerollDie(die) {
-      if (rolling || !die.read || !dice.includes(die)) return false;
+      if (rolling || !die.read || !dice.includes(die) || locked.has(die)) return false;
       die.nudges = 0;
       die.rerolls = 0; // fresh cocked-recovery budget
       ruleFlags.delete(die); // a fresh throw: reroll 1s and explode apply again; finalize re-scores
@@ -231,6 +251,20 @@ export function createRollController(deps: RollControllerDeps): RollController {
       removeAllDice();
       setRolling(false);
     },
+
+    toggleLock(die) {
+      if (rolling || !die.read || !dice.includes(die)) return false;
+      const lock = !locked.has(die);
+      const group = die.pairId === null ? [die] : dice.filter((d) => d.pairId === die.pairId);
+      for (const d of group) {
+        if (lock) locked.add(d);
+        else locked.delete(d);
+        holdDie(d, lock);
+      }
+      return true;
+    },
+
+    isLocked: (die) => locked.has(die),
 
     tick(dtMs) {
       for (const die of dice) captureBodyTransform(die);
@@ -255,7 +289,7 @@ export function createRollController(deps: RollControllerDeps): RollController {
     },
 
     isRolling: () => rolling,
-    allSleeping: () => dice.every((die) => die.body.isSleeping()),
+    allSleeping: () => dice.every((die) => locked.has(die) || die.body.isSleeping()),
     dice: () => dice,
     lastRequest: () => request,
   };
