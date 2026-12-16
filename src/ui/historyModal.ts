@@ -88,7 +88,8 @@ export function createHistoryModal(container: HTMLElement, history: HistoryStore
       right.className = 'history-entry-right';
       const total = document.createElement('span');
       total.className = 'history-total';
-      total.textContent = String(poolOnly ? successes : entry.total);
+      total.textContent = entry.text ?? String(poolOnly ? successes : entry.total);
+      total.classList.toggle('history-text', entry.text !== undefined); // S4 tool result
       const time = document.createElement('span');
       time.className = 'history-time';
       time.textContent = new Date(entry.timestamp).toLocaleTimeString([], {

@@ -57,6 +57,10 @@ export interface RollResult {
   /** Total successes over all success-pool terms. Absent when no term is a pool. */
   successes?: number;
   timestamp: number;
+  /** Solo tool that made this entry (S4). Absent for normal rolls. */
+  tool?: 'coin' | 'card' | 'oracle' | 'oracle2d6';
+  /** Text result of a tool, e.g. "Heads"; shown in place of the total. */
+  text?: string;
 }
 
 export interface Vec3 {

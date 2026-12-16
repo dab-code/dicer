@@ -14,6 +14,8 @@ export interface PhysicsWorld {
   step(): void;
   createDieBody(spec: DieSpec, radius: number): RAPIER.RigidBody;
   removeBody(body: RAPIER.RigidBody): void;
+  /** Thin cylinder along local Y (S4 coin). */
+  createCoinBody(radius: number, halfHeight: number): RAPIER.RigidBody;
 }
 
 export async function createPhysicsWorld(): Promise<PhysicsWorld> {
@@ -63,6 +65,17 @@ export async function createPhysicsWorld(): Promise<PhysicsWorld> {
 
     removeBody(body) {
       world.removeRigidBody(body);
+    },
+
+    createCoinBody(radius, halfHeight) {
+      const body = world.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic().setAngularDamping(0.3).setCcdEnabled(true),
+      );
+      world.createCollider(
+        RAPIER.ColliderDesc.cylinder(halfHeight, radius).setFriction(0.5).setRestitution(0.35),
+        body,
+      );
+      return body;
     },
   };
 }

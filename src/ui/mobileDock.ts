@@ -9,6 +9,8 @@ export interface MobileDock {
   /** Hosts for the picker rows and the notation preview line. */
   pickerContainer: HTMLElement;
   previewEl: HTMLElement;
+  /** Host for the solo tools panel (S4). */
+  toolsContainer: HTMLElement;
   update(state: { rolling: boolean; canRoll: boolean }): void;
   close(): void;
 }
@@ -71,7 +73,9 @@ export function createMobileDock(container: HTMLElement, handlers: MobileDockHan
   previewEl.setAttribute('aria-live', 'polite');
   const pickerContainer = document.createElement('div');
   pickerContainer.id = 'picker';
-  sheetBody.append(header, previewEl, pickerContainer);
+  const toolsContainer = document.createElement('div'); // S4 solo tools
+  toolsContainer.className = 'dock-tools';
+  sheetBody.append(header, previewEl, pickerContainer, toolsContainer);
   const clearBtn = document.createElement('button');
   clearBtn.type = 'button';
   clearBtn.className = 'dock-clear';
@@ -115,6 +119,7 @@ export function createMobileDock(container: HTMLElement, handlers: MobileDockHan
   return {
     pickerContainer,
     previewEl,
+    toolsContainer,
     update({ rolling, canRoll }) {
       rollBtn.disabled = rolling || !canRoll;
       rollBtn.classList.toggle('hidden', !canRoll && !rolling);

@@ -79,7 +79,7 @@ export function createRollController(deps: RollControllerDeps): RollController {
     locked.clear();
   }
 
-  // Rule state per die (reroll 1s, explode). Each roll makes new dice, so no reset is needed.
+  // Rule state per die (reroll 1s, explode). A rethrow of a kept die deletes its entry.
   const ruleFlags = new WeakMap<DieInstance, { rerolled?: boolean; exploded?: boolean }>();
   const extraDice = new WeakSet<DieInstance>();
 
@@ -215,11 +215,19 @@ export function createRollController(deps: RollControllerDeps): RollController {
       if (locked.size > 0 && request && formatNotation(req) === formatNotation(request)) {
         const free = dice.filter((die) => !locked.has(die));
         if (rolling || free.length === 0) return;
+        // unlocked extra (exploded) dice leave: each term restarts from its count plus locked extras
+        const throwable = free.filter((die) => !extraDice.has(die));
         for (const die of free) {
+          if (extraDice.has(die)) disposeDie(die, scene, physics);
+        }
+        dice = dice.filter((die) => locked.has(die) || !extraDice.has(die));
+        for (const die of throwable) {
           die.nudges = 0;
           die.rerolls = 0;
+          ruleFlags.delete(die); // a fresh throw: reroll 1s and explode apply again
         }
-        throwDice(free, rng, opts);
+        // nothing to throw (only extras were free): the next tick re-scores the locked dice
+        if (throwable.length > 0) throwDice(throwable, rng, opts);
         setRolling(true);
         return;
       }

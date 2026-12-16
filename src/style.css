@@ -1055,6 +1055,8 @@ button:disabled {
   border: none;
   border-radius: 0;
   background: transparent;
+  /* no fade: a frame caught mid-transition shows the old segment as selected */
+  transition: none;
 }
 
 .picker-seg-btn.selected,
@@ -1175,4 +1177,136 @@ button:disabled {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+}
+
+/* S4 solo tools */
+
+.dock-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 0 14px;
+  border-top: 1px solid var(--hairline);
+}
+
+.tools-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 36px;
+  padding: 0 2px;
+  border: none;
+  background: none;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.tools-toggle:hover:not(:disabled) {
+  background: none;
+}
+
+.tools-toggle::after {
+  content: '▾';
+  font-size: 12px;
+  color: var(--muted);
+  transition: transform 0.15s ease;
+}
+
+.tools-toggle[aria-expanded='true']::after {
+  transform: rotate(180deg);
+}
+
+.tools-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tools-body[hidden],
+.tools-pane[hidden] {
+  display: none;
+}
+
+.tools-tabs,
+.tools-seg,
+.tools-row {
+  display: flex;
+  gap: 6px;
+}
+
+.tools-tab,
+.tools-seg-btn {
+  flex: 1;
+  height: 32px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 8px;
+}
+
+.tools-tab.selected,
+.tools-seg-btn.selected {
+  box-shadow: 0 0 0 2px var(--ink);
+  color: var(--ink);
+}
+
+.tools-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tools-hint {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.tools-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: -1px;
+}
+
+.tools-action,
+.tools-secondary {
+  flex: 1;
+  height: 40px;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 999px;
+}
+
+.tools-action {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper);
+}
+
+.tools-action:hover:not(:disabled) {
+  background: #3a3a41;
+  border-color: #3a3a41;
+}
+
+.tools-secondary {
+  flex: none;
+  padding: 0 16px;
+  color: var(--ink-soft);
+}
+
+/* text results (Heads, Yes, but…, Queen of Hearts) are longer than a total */
+.toast-tool .toast-total {
+  font-size: 22px;
+  line-height: 1.15;
+}
+
+.history-total.history-text {
+  font-size: 15px;
+  text-align: right;
 }

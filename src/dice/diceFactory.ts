@@ -64,11 +64,11 @@ export function setActiveDiceSet(id: string): void {
   activeSetId = getDiceSet(id).id;
 }
 
-export function getDieMaterial(spec: DieSpec): THREE.MeshStandardMaterial {
-  const key = `${activeSetId}:${activeMaterialId}:${spec.type}`;
+export function getDieMaterial(spec: DieSpec, setId = activeSetId): THREE.MeshStandardMaterial {
+  const key = `${setId}:${activeMaterialId}:${spec.type}`;
   let material = materialCache.get(key);
   if (!material) {
-    material = createDieMaterial(spec, getDiceSet(activeSetId), activeMaterialId);
+    material = createDieMaterial(spec, getDiceSet(setId), activeMaterialId);
     materialCache.set(key, material);
   }
   return material;
@@ -82,6 +82,8 @@ export function createDie(
   pairId: number | null,
   scene: THREE.Scene,
   physics: PhysicsWorld,
+  /** Optional colour set for this die only (oracle dice); default is the active set. */
+  setId?: string,
 ): DieInstance {
   const spec = DIE_SPECS[type];
 
@@ -91,7 +93,7 @@ export function createDie(
     geometryCache.set(type, geometry);
   }
 
-  const mesh = new THREE.Mesh(geometry, getDieMaterial(spec));
+  const mesh = new THREE.Mesh(geometry, getDieMaterial(spec, setId));
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   scene.add(mesh);

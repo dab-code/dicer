@@ -42,6 +42,8 @@ import {
 import { createDiceSound } from './app/sound';
 import { createImpactFeedback } from './app/impactFeedback';
 import { createEmphasis } from './scene/emphasis';
+import { createToolsController } from './app/tools/toolsController';
+import { createToolsPanel } from './ui/toolsPanel';
 
 async function main(): Promise<void> {
   void initNative();
@@ -126,6 +128,7 @@ async function main(): Promise<void> {
     if (totalDiceCount(request) === 0) return;
     controller.roll(request, opts);
     if (!controller.isRolling()) return; // all dice locked
+    tools.clear();
     $('#empty-hint').classList.add('hidden');
     toast.hide();
     emphasis.clear();
@@ -133,6 +136,7 @@ async function main(): Promise<void> {
   }
 
   function doClear(): void {
+    tools.clear();
     emphasis.clear();
     controller.clear();
     picker?.reset();
@@ -217,6 +221,46 @@ async function main(): Promise<void> {
       doRoll(undefined, request);
     },
   });
+
+  // S4 solo tools: a tool start clears the dice; a roll or Clear clears the tools
+  const tools = createToolsController({
+    scene: sceneCtx.scene,
+    physics,
+    history,
+    impacts,
+    storage: window.localStorage,
+    onStart() {
+      $('#empty-hint').classList.add('hidden');
+      toast.hide();
+      emphasis.clear();
+      controller.clear();
+      needsRender = true;
+    },
+    onResult(result, dice) {
+      toast.show(result);
+      historyModal.refresh();
+      emphasis.start(dice, performance.now());
+      void hapticRollSettled();
+      needsRender = true;
+    },
+    onChange: () => toolsPanel.update({ busy: tools.isBusy(), cardsLeft: tools.cardsLeft() }),
+  });
+  const toolAction = (run: () => void) => (): void => {
+    dock.close();
+    run();
+    needsRender = true;
+  };
+  const toolsPanel = createToolsPanel(dock.toolsContainer, {
+    onCoin: toolAction(() => tools.flipCoin()),
+    onDraw: toolAction(() => tools.drawCard()),
+    onReshuffle: () => {
+      tools.reshuffle();
+      needsRender = true;
+    },
+    onOracle: toolAction(() => tools.askOracle()),
+    onOracle2d6: (likelihood) => toolAction(() => tools.askOracle2d6(likelihood))(),
+  });
+  toolsPanel.update({ busy: false, cardsLeft: tools.cardsLeft() });
 
   function updateControls(): void {
     if (!picker) return; // picker calls this during its own setup
@@ -393,17 +437,21 @@ async function main(): Promise<void> {
     last = now;
 
     const active =
-      controller.dice().length > 0 && (controller.isRolling() || !controller.allSleeping());
+      (controller.dice().length > 0 && (controller.isRolling() || !controller.allSleeping())) ||
+      tools.isActive();
     if (active) {
       accumulator += dt;
       while (accumulator >= PHYSICS_STEP_MS) {
         impacts.beforeStep(controller.dice());
+        tools.beforeStep();
         physics.step();
         impacts.afterStep(controller.dice(), now);
+        tools.afterStep(PHYSICS_STEP_MS, now);
         controller.tick(PHYSICS_STEP_MS);
         accumulator -= PHYSICS_STEP_MS;
       }
       controller.syncMeshes(accumulator / PHYSICS_STEP_MS);
+      tools.syncMeshes(accumulator / PHYSICS_STEP_MS);
       needsRender = true;
     } else {
       accumulator = 0;
@@ -413,6 +461,7 @@ async function main(): Promise<void> {
     if (lockMarks.sync(controller.dice().filter((die) => controller.isLocked(die)))) {
       needsRender = true;
     }
+    if (tools.animate(now)) needsRender = true;
 
     if (needsRender) {
       sceneCtx.render();

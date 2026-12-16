@@ -44,7 +44,8 @@ export function createToast(container: HTMLElement): Toast {
         normalizeRules(t, request.rules?.[t])?.successTarget !== undefined;
       // a roll with only pool terms has no total: show the success count instead
       const poolOnly = successes !== undefined && rolled.every(isPool);
-      total.textContent = String(poolOnly ? successes : result.total);
+      total.textContent = result.text ?? String(poolOnly ? successes : result.total);
+      el.classList.toggle('toast-tool', result.text !== undefined); // S4 tool result
       notation.textContent = result.notation;
 
       detail.replaceChildren();
