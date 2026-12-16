@@ -1,6 +1,7 @@
 import { formatNotation } from '../core/notation';
 import { MAX_PRESET_NAME, MAX_PRESETS, type PresetStore } from '../core/presets';
 import { advantageRequest, dieMax, normalizeRules } from '../core/rules';
+import { createRulesHelp } from './rulesHelp';
 import {
   REQUEST_DIE_TYPES,
   type RequestDieType,
@@ -143,7 +144,12 @@ export function createPicker(
   disBtn.addEventListener('click', () =>
     options.onQuickRoll(advantageRequest('disadvantage', modifiers.d20 ?? 0)),
   );
-  quick.append(advBtn, disBtn);
+  const helpBtn = button('picker-help-btn', '?');
+  helpBtn.title = 'Dice rules help';
+  helpBtn.setAttribute('aria-label', 'Dice rules help');
+  const rulesHelp = createRulesHelp(document.body);
+  helpBtn.addEventListener('click', () => rulesHelp.open());
+  quick.append(advBtn, disBtn, helpBtn);
   container.appendChild(quick);
 
   // --- die rows ---

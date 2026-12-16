@@ -1288,3 +1288,94 @@ button:disabled {
 .tools-card-row .tools-hint {
   flex: 1;
 }
+
+/* rules help */
+.picker-help-btn {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.rules-help {
+  width: min(440px, calc(100vw - 32px));
+  max-height: min(78dvh, 640px);
+  display: none;
+  flex-direction: column;
+  gap: 6px;
+  padding: 20px;
+  border: 1px solid var(--hairline);
+  border-radius: 18px;
+  background: var(--card);
+  color: var(--ink-soft);
+  box-shadow: 0 24px 70px rgba(31, 31, 35, 0.22);
+}
+
+.rules-help[open] {
+  display: flex;
+}
+
+.rules-help::backdrop {
+  background: rgba(31, 31, 35, 0.32);
+}
+
+.rules-help-body {
+  overflow-y: auto;
+  padding-right: 10px;
+  scrollbar-gutter: stable;
+}
+
+.rules-help h3 {
+  margin: 14px 0 2px;
+  font-family: var(--display);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.rules-help-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rules-help-list li {
+  display: grid;
+  grid-template-columns: 68px 1fr;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.rules-help-list li:last-child {
+  border-bottom: none;
+}
+
+.rules-help-list code {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.rules-help-list strong {
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.rules-help-list p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.rules-help-list .rules-help-where {
+  color: var(--muted);
+  font-size: 12px;
+}
