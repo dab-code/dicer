@@ -70,6 +70,15 @@ describe('drawCard / cardsLeft / reset', () => {
     deck = result.deck;
     expect(cardsLeft(deck)).toBe(51);
     expect(deck.cards.map(key)).not.toContain(key(top!));
+    expect(deck.drawn).toEqual([top]);
+  });
+
+  it('keeps the drawn cards in draw order, last on top', () => {
+    const start = newDeck(() => 0.5);
+    const first = drawCard(start)!;
+    const second = drawCard(first.deck)!;
+    expect(second.deck.drawn).toEqual([first.card, second.card]);
+    expect(start.drawn).toEqual([]); // no mutation
   });
 
   it('returns null on an empty deck', () => {
@@ -77,12 +86,14 @@ describe('drawCard / cardsLeft / reset', () => {
     for (let i = 0; i < 52; i++) deck = drawCard(deck)!.deck;
     expect(cardsLeft(deck)).toBe(0);
     expect(drawCard(deck)).toBeNull();
+    expect(deck.drawn).toHaveLength(52);
     expect(cardsLeft(newDeck())).toBe(52); // reset
+    expect(newDeck().drawn).toEqual([]);
   });
 });
 
 describe('persistence', () => {
-  it('round-trips the remaining cards', () => {
+  it('round-trips the remaining and the drawn cards', () => {
     const storage = fakeStorage();
     const deck = drawCard(drawCard(newDeck())!.deck)!.deck;
     saveDeck(storage, deck);
@@ -91,8 +102,21 @@ describe('persistence', () => {
 
   it('keeps an empty deck empty', () => {
     const storage = fakeStorage();
-    saveDeck(storage, { cards: [] });
+    saveDeck(storage, { cards: [], drawn: createDeck() });
     expect(cardsLeft(loadDeck(storage))).toBe(0);
+    expect(loadDeck(storage).drawn).toHaveLength(52);
+  });
+
+  it('loads the old stored form (bare array) with an empty pile', () => {
+    const storage = fakeStorage();
+    storage.data.set('dicer3d.deck', JSON.stringify(['QH', '7C']));
+    expect(loadDeck(storage)).toEqual({
+      cards: [
+        { rank: 'Q', suit: 'H' },
+        { rank: '7', suit: 'C' },
+      ],
+      drawn: [],
+    });
   });
 
   it('gives a new full deck for missing or bad data', () => {
@@ -103,6 +127,15 @@ describe('persistence', () => {
     storage.data.set('dicer3d.deck', JSON.stringify(['AS', 'AS']));
     expect(cardsLeft(loadDeck(storage))).toBe(52);
     storage.data.set('dicer3d.deck', JSON.stringify(['ZZ']));
+    expect(cardsLeft(loadDeck(storage))).toBe(52);
+    // a card in both the deck and the pile, a bad pile, or a missing pile
+    storage.data.set('dicer3d.deck', JSON.stringify({ cards: ['AS'], drawn: ['AS'] }));
+    expect(loadDeck(storage).drawn).toEqual([]);
+    storage.data.set('dicer3d.deck', JSON.stringify({ cards: ['AS'], drawn: ['ZZ'] }));
+    expect(cardsLeft(loadDeck(storage))).toBe(52);
+    storage.data.set('dicer3d.deck', JSON.stringify({ cards: ['AS'] }));
+    expect(cardsLeft(loadDeck(storage))).toBe(52);
+    storage.data.set('dicer3d.deck', 'null');
     expect(cardsLeft(loadDeck(storage))).toBe(52);
   });
 });

@@ -4,12 +4,13 @@
 import * as THREE from 'three';
 import { isRed, SUIT_SYMBOL, type Card } from '../core/deck';
 
-export const COIN_RADIUS = 1;
-export const COIN_HALF_HEIGHT = 0.09;
+// about 3x a d6 across, so the engraving reads on a phone
+export const COIN_RADIUS = 1.9;
+export const COIN_HALF_HEIGHT = 0.12;
 // about 40-45 % of the table's short side (11): the card reads well on a phone
 export const CARD_W = 4.8;
 export const CARD_H = 6.72;
-export const CARD_T = 0.05;
+export const CARD_T = 0.02;
 
 const FONT = `'Arial', sans-serif`;
 
@@ -35,40 +36,243 @@ const textured = (map: THREE.Texture, roughness = 0.6, metalness = 0): THREE.Mes
   new THREE.MeshStandardMaterial({ map, roughness, metalness });
 
 // --- coin --------------------------------------------------------------------
+// Engraved brass faces drawn with canvas paths: Angel (heads, local +Y) and
+// Death (tails, local −Y), each with a Latin legend around the rim.
+//
+// UV check (three.js CylinderGeometry caps): a cap point (x, z) = r(sinθ, cosθ)
+// gets uv (0.5 + cosθ/2, 0.5 ± sinθ/2), "+" on the top cap. Seen from outside,
+// the canvas maps to each cap by a 90° turn (top: clockwise, bottom:
+// counter-clockwise), never by a mirror, so no face needs a horizontal flip.
+// The top canvas "up" is local +X and the bottom one is local −X: a flip about
+// the horizontal Z axis shows both faces upright the same way.
 
-const BRASS = '#c9a24a';
+const METAL_HI = '#ddb965';
+const METAL_LO = '#b48d3c';
+const LINE = '#5a4313';
+const LIGHT = '#f3dd9b';
+const SERIF = `Georgia, 'Times New Roman', serif`;
 
-function coinFace(letter: string): THREE.CanvasTexture {
-  const s = 256;
-  return canvasTexture(s, s, (ctx) => {
-    ctx.fillStyle = BRASS;
-    ctx.fillRect(0, 0, s, s);
-    ctx.strokeStyle = '#8a6a22';
-    ctx.lineWidth = 8;
-    ctx.beginPath();
-    ctx.arc(s / 2, s / 2, s * 0.4, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = '#5c4512';
-    ctx.font = `700 ${s * 0.46}px ${FONT}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(letter, s / 2, s / 2 + s * 0.02);
+/** Draw twice: a light copy shifted down-right, then the dark lines (engraved look). */
+function engrave(ctx: CanvasRenderingContext2D, draw: (color: string) => void): void {
+  ctx.save();
+  ctx.translate(2.5, 2.5);
+  draw(LIGHT);
+  ctx.restore();
+  draw(LINE);
+}
+
+/** Letters on a circle of radius `r`, centred on the top, upright there. */
+function rimText(ctx: CanvasRenderingContext2D, text: string, c: number, r: number): void {
+  ctx.font = `700 44px ${SERIF}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const spacing = 5;
+  const widths = [...text].map((ch) => ctx.measureText(ch).width + spacing);
+  let a = -Math.PI / 2 - widths.reduce((x, y) => x + y, 0) / r / 2;
+  [...text].forEach((ch, i) => {
+    const w = widths[i]! / r;
+    const mid = a + w / 2;
+    ctx.save();
+    ctx.translate(c + r * Math.cos(mid), c + r * Math.sin(mid));
+    ctx.rotate(mid + Math.PI / 2);
+    ctx.fillText(ch, 0, 0);
+    ctx.restore();
+    a += w;
   });
 }
 
-/** Thin brass cylinder; "H" on the local +Y cap (heads), "T" on −Y. */
+type Figure = (ctx: CanvasRenderingContext2D, c: number, color: string) => void;
+
+function coinFace(legend: string, figure: Figure): THREE.CanvasTexture {
+  const s = 512;
+  const c = s / 2;
+  return canvasTexture(s, s, (ctx) => {
+    const grad = ctx.createRadialGradient(c - 60, c - 60, 20, c, c, c);
+    grad.addColorStop(0, METAL_HI);
+    grad.addColorStop(1, METAL_LO);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, s, s);
+
+    // raised rim: a lighter band with a dark inner edge
+    ctx.lineWidth = 22;
+    ctx.strokeStyle = '#d4b05c';
+    ctx.beginPath();
+    ctx.arc(c, c, c - 11, 0, Math.PI * 2);
+    ctx.stroke();
+    engrave(ctx, (color) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(c, c, c - 23, 0, Math.PI * 2);
+      ctx.stroke();
+      // dot ring inside the rim
+      ctx.fillStyle = color;
+      for (let i = 0; i < 90; i++) {
+        const a = (i / 90) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.arc(c + 222 * Math.cos(a), c + 222 * Math.sin(a), 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // line ring inside the legend
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(c, c, 158, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = color;
+      rimText(ctx, legend, c, 189);
+    });
+    engrave(ctx, (color) => figure(ctx, c, color));
+  });
+}
+
+/** Front-view skull over crossed bones. */
+function drawSkull(ctx: CanvasRenderingContext2D, c: number, color: string): void {
+  const dark = color === LINE;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  // crossed bones behind the skull
+  for (const dir of [1, -1]) {
+    // lower ends below the jaw, upper ends out beside the cheeks
+    const x1 = c - 88 * dir;
+    const x2 = c + 112 * dir;
+    const y1 = c + 110;
+    const y2 = c + 15;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 22;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    if (dark) {
+      ctx.strokeStyle = METAL_HI;
+      ctx.lineWidth = 14;
+      ctx.stroke();
+    }
+    ctx.fillStyle = color;
+    for (const [x, y] of [
+      [x1, y1],
+      [x2, y2],
+    ] as const) {
+      ctx.beginPath();
+      ctx.arc(x - 7, y, 10, 0, Math.PI * 2);
+      ctx.arc(x + 7, y, 10, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  // cranium and jaw
+  ctx.beginPath();
+  ctx.arc(c, c - 40, 88, Math.PI * 0.82, Math.PI * 0.18);
+  ctx.lineTo(c + 58, c + 45);
+  ctx.lineTo(c + 46, c + 88);
+  ctx.lineTo(c - 46, c + 88);
+  ctx.lineTo(c - 58, c + 45);
+  ctx.closePath();
+  ctx.fillStyle = dark ? METAL_HI : color;
+  ctx.fill();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 5;
+  ctx.stroke();
+  ctx.fillStyle = color;
+  // eye sockets
+  for (const dir of [-1, 1]) {
+    ctx.beginPath();
+    ctx.ellipse(c + 36 * dir, c - 25, 25, 22, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // nose cavity
+  ctx.beginPath();
+  ctx.moveTo(c, c + 2);
+  ctx.lineTo(c - 13, c + 32);
+  ctx.lineTo(c + 13, c + 32);
+  ctx.closePath();
+  ctx.fill();
+  // teeth row
+  ctx.lineWidth = 3;
+  ctx.strokeRect(c - 38, c + 50, 76, 30);
+  ctx.beginPath();
+  ctx.moveTo(c - 38, c + 65);
+  ctx.lineTo(c + 38, c + 65);
+  for (let x = c - 25; x < c + 38; x += 12.7) {
+    ctx.moveTo(x, c + 50);
+    ctx.lineTo(x, c + 80);
+  }
+  ctx.stroke();
+}
+
+/** Front-view angel: halo, head, spread wings, robe. */
+function drawAngel(ctx: CanvasRenderingContext2D, c: number, color: string): void {
+  const fill = color === LINE ? METAL_HI : color;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 4;
+  const shape = (path: () => void): void => {
+    ctx.beginPath();
+    path();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.stroke();
+  };
+  // wings: draw the right one, mirror it for the left
+  for (const dir of [1, -1]) {
+    ctx.save();
+    ctx.translate(c, 0);
+    ctx.scale(dir, 1);
+    shape(() => {
+      ctx.moveTo(14, c - 28);
+      ctx.quadraticCurveTo(62, c - 112, 118, c - 80);
+      ctx.quadraticCurveTo(108, c - 18, 38, c + 38);
+      ctx.closePath();
+    });
+    ctx.beginPath();
+    for (const [x, y] of [
+      [104, c - 58],
+      [86, c - 28],
+      [62, c + 6],
+    ] as const) {
+      ctx.moveTo(22, c - 20);
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+  // robe with folds
+  shape(() => {
+    ctx.moveTo(c - 18, c - 40);
+    ctx.lineTo(c + 18, c - 40);
+    ctx.lineTo(c + 56, c + 112);
+    ctx.quadraticCurveTo(c, c + 124, c - 56, c + 112);
+    ctx.closePath();
+  });
+  ctx.beginPath();
+  ctx.moveTo(c, c - 18);
+  ctx.lineTo(c, c + 112);
+  ctx.moveTo(c - 8, c);
+  ctx.lineTo(c - 28, c + 108);
+  ctx.moveTo(c + 8, c);
+  ctx.lineTo(c + 28, c + 108);
+  ctx.stroke();
+  // head and halo
+  shape(() => ctx.arc(c, c - 64, 22, 0, Math.PI * 2));
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.ellipse(c, c - 98, 30, 9, 0, 0, Math.PI * 2);
+  ctx.stroke();
+}
+
+/** Thin brass cylinder: Angel on the local +Y cap (heads), Death on −Y (tails). */
 export function createCoinMesh(): THREE.Mesh {
   const geometry = new THREE.CylinderGeometry(
     COIN_RADIUS,
     COIN_RADIUS,
     COIN_HALF_HEIGHT * 2,
-    48,
+    64,
   );
   // CylinderGeometry groups: side, top cap, bottom cap
   const mesh = new THREE.Mesh(geometry, [
     plain('#a8853a', 0.4, 0.4),
-    textured(coinFace('H'), 0.4, 0.3),
-    textured(coinFace('T'), 0.4, 0.3),
+    textured(coinFace('MEMENTO VIVERE', drawAngel), 0.4, 0.3),
+    textured(coinFace('MORS CERTA · HORA INCERTA', drawSkull), 0.4, 0.3),
   ]);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
@@ -177,6 +381,14 @@ export function createDeckMesh(): THREE.Mesh {
     edge,
     edge,
   ]);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+/** Discard pile body of unit height (card edges all round); scale.y sets the height. */
+export function createPileMesh(): THREE.Mesh {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(CARD_W, 1, CARD_H), plain(CARD_EDGE, 0.8));
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   return mesh;

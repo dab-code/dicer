@@ -1244,33 +1244,17 @@ button:disabled {
   vertical-align: -1px;
 }
 
-.tools-action,
 .tools-secondary {
-  flex: 1;
+  flex: none;
   height: 40px;
+  padding: 0 16px;
   font-size: 13px;
   font-weight: 600;
   border-radius: 999px;
-}
-
-.tools-action {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: var(--paper);
-}
-
-.tools-action:hover:not(:disabled) {
-  background: #3a3a41;
-  border-color: #3a3a41;
-}
-
-.tools-secondary {
-  flex: none;
-  padding: 0 16px;
   color: var(--ink-soft);
 }
 
-/* text results (Heads, Yes, but…, Queen of Hearts) are longer than a total */
+/* text results (Angel, Yes, but…, Queen of Hearts) are longer than a total */
 .toast-tool .toast-total {
   font-size: 22px;
   line-height: 1.15;
@@ -1296,12 +1280,6 @@ button:disabled {
   font-size: 13px;
 }
 
-/* the action button is full width, directly below the tool's controls */
-.tools-pane > .tools-action {
-  flex: none;
-  width: 100%;
-}
-
 .tools-card-row {
   align-items: center;
   gap: 10px;
@@ -1309,11 +1287,4 @@ button:disabled {
 
 .tools-card-row .tools-hint {
   flex: 1;
-}
-
-/* mobile: in the Tools view the dice Roll button is hidden while the sheet is open */
-@media (max-width: 767px) {
-  #dock.open.tools-view .dock-roll {
-    display: none;
-  }
 }

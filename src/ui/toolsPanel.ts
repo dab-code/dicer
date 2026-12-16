@@ -2,23 +2,21 @@ import { ANSWER_DIE_SET, MODIFIER_DIE_SET } from '../app/tools/toolsController';
 import { ANSWER_THRESHOLD, LIKELIHOODS, type Likelihood } from '../core/oracle';
 import { getDiceSet } from '../dice/textures';
 
+export type ToolTab = 'coin' | 'card' | 'oracle' | 'oracle2d6';
+
 export interface ToolsPanelHandlers {
-  onCoin(): void;
-  onDraw(): void;
-  /** The user selected the Card tab. */
-  onCardTab(): void;
+  /** The user selected a tab (the main button follows it). */
+  onTab(tab: ToolTab): void;
   onReshuffle(): void;
-  onOracle(): void;
-  onOracle2d6(likelihood: Likelihood): void;
 }
 
 export interface ToolsPanel {
-  update(state: { busy: boolean; cardsLeft: number }): void;
+  tab(): ToolTab;
+  likelihood(): Likelihood;
+  update(state: { cardsLeft: number }): void;
 }
 
-type Tab = 'coin' | 'card' | 'oracle' | 'oracle2d6';
-
-const TABS: { id: Tab; label: string }[] = [
+const TABS: { id: ToolTab; label: string }[] = [
   { id: 'coin', label: 'Coin' },
   { id: 'card', label: 'Card' },
   { id: 'oracle', label: 'Oracle' },
@@ -43,17 +41,20 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-/** Tools view of the dock sheet: tabs, the tool's controls, then its action button. */
+/**
+ * Tools view of the dock sheet: tabs and the selected tool's controls. The
+ * tool's action is the dock's main button (it follows the selected tab).
+ */
 export function createToolsPanel(container: HTMLElement, handlers: ToolsPanelHandlers): ToolsPanel {
   const body = el('div', 'tools-body');
 
   const tabRow = el('div', 'tools-tabs');
-  const panes = new Map<Tab, HTMLElement>();
-  const tabButtons = new Map<Tab, HTMLButtonElement>();
-  let tab: Tab = 'coin';
+  const panes = new Map<ToolTab, HTMLElement>();
+  const tabButtons = new Map<ToolTab, HTMLButtonElement>();
+  let tab: ToolTab = 'coin';
   let likelihood: Likelihood = 'even';
 
-  function showTab(next: Tab): void {
+  function showTab(next: ToolTab): void {
     tab = next;
     for (const [id, button] of tabButtons) button.classList.toggle('selected', id === tab);
     for (const [id, pane] of panes) pane.hidden = id !== tab;
@@ -63,41 +64,31 @@ export function createToolsPanel(container: HTMLElement, handlers: ToolsPanelHan
     const button = el('button', 'tools-tab', label);
     button.addEventListener('click', () => {
       showTab(id);
-      if (id === 'card') handlers.onCardTab();
+      handlers.onTab(id);
     });
     tabButtons.set(id, button);
     tabRow.appendChild(button);
   }
 
-  const actions: HTMLButtonElement[] = [];
-  function action(label: string, onClick: () => void): HTMLButtonElement {
-    const button = el('button', 'tools-action', label);
-    button.addEventListener('click', onClick);
-    actions.push(button);
-    return button;
-  }
-
   // coin
   const coinPane = el('div', 'tools-pane');
-  coinPane.append(el('p', 'tools-hint', 'Flip a coin on the table.'), action('Flip coin', handlers.onCoin));
+  coinPane.append(el('p', 'tools-hint', 'Flip a coin: Angel or Death. Tap the coin to flip it again.'));
   panes.set('coin', coinPane);
 
   // card
   const cardPane = el('div', 'tools-pane');
   const cardInfo = el('p', 'tools-hint');
-  const drawBtn = action('Draw card', handlers.onDraw);
   const reshuffleBtn = el('button', 'tools-secondary', 'Reshuffle');
   reshuffleBtn.addEventListener('click', handlers.onReshuffle);
   const cardRow = el('div', 'tools-row tools-card-row');
   cardRow.append(cardInfo, reshuffleBtn);
-  cardPane.append(cardRow, drawBtn);
+  cardPane.append(cardRow);
   panes.set('card', cardPane);
 
   // simple oracle
   const oraclePane = el('div', 'tools-pane');
   oraclePane.append(
     el('p', 'tools-hint', 'Ask a yes/no question. 1d6: 1 No, and… · 2 No · 3 No, but… · 4 Yes, but… · 5 Yes · 6 Yes, and…'),
-    action('Ask (1d6)', handlers.onOracle),
   );
   panes.set('oracle', oraclePane);
 
@@ -121,7 +112,7 @@ export function createToolsPanel(container: HTMLElement, handlers: ToolsPanelHan
     segButtons.set(id, button);
     segRow.appendChild(button);
   }
-  o2Pane.append(segRow, answerHint, action('Ask (2d6)', () => handlers.onOracle2d6(likelihood)));
+  o2Pane.append(segRow, answerHint);
   panes.set('oracle2d6', o2Pane);
 
   body.append(tabRow, coinPane, cardPane, oraclePane, o2Pane);
@@ -130,14 +121,13 @@ export function createToolsPanel(container: HTMLElement, handlers: ToolsPanelHan
   showTab('coin');
 
   return {
-    update({ busy, cardsLeft }) {
-      for (const button of actions) button.disabled = busy;
-      const empty = cardsLeft === 0;
-      drawBtn.disabled = busy || empty;
-      drawBtn.textContent = empty ? 'Deck empty' : 'Draw card';
-      cardInfo.textContent = empty
-        ? 'No cards left. Reshuffle to draw again.'
-        : `${cardsLeft} of 52 cards left. Tap the deck to draw.`;
+    tab: () => tab,
+    likelihood: () => likelihood,
+    update({ cardsLeft }) {
+      cardInfo.textContent =
+        cardsLeft === 0
+          ? 'No cards left. Reshuffle to draw again.'
+          : `${cardsLeft} of 52 cards left. Tap the deck to draw.`;
     },
   };
 }

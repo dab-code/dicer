@@ -40,6 +40,7 @@ import {
   createCardMesh,
   createCoinMesh,
   createDeckMesh,
+  createPileMesh,
   disposeToolMesh,
 } from '../../scene/toolMeshes';
 
@@ -51,8 +52,13 @@ const MAX_NUDGES = 2;
 const MAX_REROLLS = 1;
 const MAX_COIN_NUDGES = 6;
 const FLIP_MS = 450;
-// card centre to centre: the deck and the card side by side, inside the walls
-const DECK_GAP = 0.8;
+// card centre to centre: the deck and the discard pile side by side, inside the walls
+const DECK_GAP = 0.6;
+// small random turn and shift of a card that lands on the pile (kept inside the walls)
+const LAND_YAW = 0.05;
+const LAND_SHIFT = 0.06;
+/** Height of one card in the deck block and in the pile. */
+const CARD_STEP = 0.016;
 const DECK_OFFSET = (CARD_W + DECK_GAP) / 2;
 // the card stands on end mid-flip: lift it clear of the table
 const FLIP_LIFT = CARD_H / 2 + 0.4;
@@ -86,12 +92,16 @@ export interface ToolsController {
   showDeck(): void;
   /** True if the ray hits the visible deck. */
   hitDeck(raycaster: THREE.Raycaster): boolean;
+  /** True if the ray hits the coin and the coin has a result (not in the air). */
+  hitCoin(raycaster: THREE.Raycaster): boolean;
   reshuffle(): void;
   askOracle(): void;
   askOracle2d6(likelihood: Likelihood): void;
   cardsLeft(): number;
   /** A coin or oracle dice are still in the air. */
   isBusy(): boolean;
+  /** A drawn card is still flipping onto the table. */
+  isFlipping(): boolean;
   /** Remove every tool object from the table. */
   clear(): void;
   /** True while tool bodies need physics steps. */
@@ -137,7 +147,9 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
   let deck: Deck = loadDeck(storage);
   let deckMesh: THREE.Mesh | null = null;
   let place: Placement = deckPlacement();
-  let cardMesh: THREE.Mesh | null = null;
+  /** Discard pile: one box for every drawn card but the top one, plus the face-up top card. */
+  let pileMesh: THREE.Mesh | null = null;
+  let topMesh: THREE.Mesh | null = null;
   let flip: Flip | null = null;
 
   function setBusy(value: boolean): void {
@@ -189,12 +201,18 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
     const { mesh, to, yaw, result } = flip;
     mesh.position.copy(to);
     mesh.rotation.set(Math.PI, yaw, 0, 'YXZ');
+    if (topMesh) disposeToolMesh(topMesh, scene);
+    topMesh = mesh;
     flip = null;
+    updatePile();
     emit(result);
   }
 
   function clear(): void {
-    if (flip) history.add(flip.result); // the card left the deck: keep it in history
+    if (flip) {
+      history.add(flip.result); // the card left the deck: keep it in history
+      disposeToolMesh(flip.mesh, scene);
+    }
     flip = null;
     for (const die of dice) disposeDie(die, scene, physics);
     dice = [];
@@ -205,10 +223,10 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
       coin = null;
     }
     feedbackTargets = [];
-    if (deckMesh) disposeToolMesh(deckMesh, scene);
-    if (cardMesh) disposeToolMesh(cardMesh, scene);
+    for (const mesh of [deckMesh, pileMesh, topMesh]) if (mesh) disposeToolMesh(mesh, scene);
     deckMesh = null;
-    cardMesh = null;
+    pileMesh = null;
+    topMesh = null;
     if (busy) setBusy(false);
   }
 
@@ -276,7 +294,7 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
       return;
     }
     setBusy(false);
-    emit(toolResult('coin', 'Coin', face === 'heads' ? 'Heads' : 'Tails'));
+    emit(toolResult('coin', 'Coin', face === 'heads' ? 'Angel' : 'Death')); // heads = Angel side
   }
 
   // --- oracle dice ---
@@ -344,8 +362,32 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
     deckMesh.position.y = h / 2;
   }
 
-  /** Create the deck mesh if needed; the placement follows the orientation at creation. */
-  function ensureDeck(): THREE.Mesh {
+  /** Pile body: the drawn cards under the top card (the top card is `topMesh`). */
+  function updatePile(): void {
+    if (!pileMesh) return;
+    const h = Math.max(0, deck.drawn.length - 1) * CARD_STEP;
+    pileMesh.visible = h > 0;
+    pileMesh.scale.y = Math.max(h, 0.001);
+    pileMesh.position.y = h / 2;
+  }
+
+  /** Top card of the pile: random small turn and shift, face up. */
+  function landing(cardsInPile: number): { to: THREE.Vector3; yaw: number } {
+    return {
+      to: new THREE.Vector3(
+        place.card.x + randRange(-LAND_SHIFT, LAND_SHIFT, rng),
+        Math.max(0, cardsInPile - 1) * CARD_STEP + CARD_T / 2,
+        place.card.z + randRange(-LAND_SHIFT, LAND_SHIFT, rng),
+      ),
+      yaw: place.yaw + randRange(-LAND_YAW, LAND_YAW, rng),
+    };
+  }
+
+  /**
+   * Put the deck and the discard pile (from the deck state) on the table if
+   * they are not there. The placement follows the orientation at creation.
+   */
+  function ensureTable(): THREE.Mesh {
     if (deckMesh) return deckMesh;
     place = deckPlacement();
     deckMesh = createDeckMesh();
@@ -353,6 +395,21 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
     deckMesh.rotation.y = place.yaw;
     scene.add(deckMesh);
     updateDeckMesh();
+
+    pileMesh = createPileMesh();
+    pileMesh.position.copy(place.card);
+    pileMesh.rotation.y = place.yaw;
+    scene.add(pileMesh);
+    updatePile();
+
+    const last = deck.drawn[deck.drawn.length - 1];
+    if (last) {
+      const { to, yaw } = landing(deck.drawn.length);
+      topMesh = createCardMesh(last);
+      topMesh.position.copy(to);
+      topMesh.rotation.set(Math.PI, yaw, 0, 'YXZ');
+      scene.add(topMesh);
+    }
     return deckMesh;
   }
 
@@ -383,31 +440,28 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
       if (flip) return;
       const drawn = drawCard(deck);
       if (!drawn) return;
-      if (deckMesh) {
-        deps.onStart(); // same tool: keep the deck, replace the last card
-        if (cardMesh) disposeToolMesh(cardMesh, scene);
-        cardMesh = null;
-      } else {
-        begin();
-      }
+      if (deckMesh) deps.onStart(); // same tool: keep the deck and the pile
+      else begin();
+      const deckBlock = ensureTable(); // from the state before this draw
       deck = drawn.deck;
       saveDeck(storage, deck);
 
-      const from = ensureDeck().position.clone();
+      const from = deckBlock.position.clone();
       from.y = deckHeight(cardsLeft(deck) + 1) + CARD_T / 2;
       updateDeckMesh();
 
-      cardMesh = createCardMesh(drawn.card);
-      cardMesh.position.copy(from);
-      cardMesh.rotation.set(0, place.yaw, 0, 'YXZ');
-      scene.add(cardMesh);
+      const mesh = createCardMesh(drawn.card);
+      mesh.position.copy(from);
+      mesh.rotation.set(0, place.yaw, 0, 'YXZ');
+      scene.add(mesh);
       const left = cardsLeft(deck);
+      const { to, yaw } = landing(deck.drawn.length);
       flip = {
-        mesh: cardMesh,
+        mesh,
         start: performance.now(),
         from,
-        to: new THREE.Vector3(place.card.x, CARD_T / 2, place.card.z),
-        yaw: place.yaw,
+        to,
+        yaw,
         result: toolResult('card', `Card · ${left} left`, cardName(drawn.card)),
       };
       deps.onChange();
@@ -416,7 +470,7 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
     showDeck() {
       if (deckMesh) return;
       begin();
-      ensureDeck();
+      ensureTable();
       deps.onChange();
     },
 
@@ -424,13 +478,18 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
       return !!deckMesh && deckMesh.visible && raycaster.intersectObject(deckMesh).length > 0;
     },
 
+    hitCoin(raycaster) {
+      return !!coin && !busy && raycaster.intersectObject(coin.mesh).length > 0;
+    },
+
     reshuffle() {
-      deck = newDeck();
-      saveDeck(storage, deck);
       finishFlip();
-      if (cardMesh) disposeToolMesh(cardMesh, scene);
-      cardMesh = null;
+      deck = newDeck(); // all cards back in the deck: no pile
+      saveDeck(storage, deck);
+      if (topMesh) disposeToolMesh(topMesh, scene);
+      topMesh = null;
       updateDeckMesh();
+      updatePile();
       deps.onChange();
     },
 
@@ -446,6 +505,7 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
 
     cardsLeft: () => cardsLeft(deck),
     isBusy: () => busy,
+    isFlipping: () => flip !== null,
     clear,
 
     isActive() {
@@ -499,7 +559,7 @@ interface Placement {
 
 function deckPlacement(): Placement {
   // portrait views the table from +X (see renderer.ts): screen right = −Z;
-  // deck left of the card, both centred on the table, clear of the bottom dock
+  // deck left of the discard pile, both centred on the table, clear of the bottom dock
   const portrait = window.innerWidth < window.innerHeight;
   return portrait
     ? {
@@ -515,7 +575,7 @@ function deckPlacement(): Placement {
 }
 
 function deckHeight(cards: number): number {
-  return 0.05 + cards * 0.016;
+  return 0.05 + cards * CARD_STEP;
 }
 
 function vecMag(v: { x: number; y: number; z: number }): number {

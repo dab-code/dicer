@@ -45,13 +45,17 @@ export function shuffle<T>(items: readonly T[], rng: Rng = cryptoRng): T[] {
   return out;
 }
 
-/** A deck in play: `cards[0]` is the top card. Drawn cards are gone until reset. */
+/**
+ * A deck in play: `cards[0]` is the top card. `drawn` is the discard pile in
+ * draw order: the last item is the card face-up on top. A reset empties it.
+ */
 export interface Deck {
   cards: Card[];
+  drawn: Card[];
 }
 
 export function newDeck(rng: Rng = cryptoRng): Deck {
-  return { cards: shuffle(createDeck(), rng) };
+  return { cards: shuffle(createDeck(), rng), drawn: [] };
 }
 
 export function cardsLeft(deck: Deck): number {
@@ -61,7 +65,7 @@ export function cardsLeft(deck: Deck): number {
 /** Take the top card. Returns null when the deck is empty. */
 export function drawCard(deck: Deck): { card: Card; deck: Deck } | null {
   const [card, ...rest] = deck.cards;
-  return card ? { card, deck: { cards: rest } } : null;
+  return card ? { card, deck: { cards: rest, drawn: [...deck.drawn, card] } } : null;
 }
 
 const KEY = 'dicer3d.deck';
@@ -75,18 +79,30 @@ function parseCode(text: unknown): Card | null {
   return RANKS.includes(rank) && SUITS.includes(suit) ? { rank, suit } : null;
 }
 
-/** Load the stored deck; a missing or bad value gives a new shuffled deck. */
+function parseCodes(value: unknown): Card[] | null {
+  if (!Array.isArray(value)) return null;
+  const cards = value.map(parseCode);
+  return cards.every((c) => c !== null) ? (cards as Card[]) : null;
+}
+
+/**
+ * Load the stored deck; a missing or bad value gives a new shuffled deck.
+ * Stored form: `{ cards, drawn }` of codes ("QH"). The old form, a bare array
+ * of the remaining cards, loads with an empty discard pile.
+ */
 export function loadDeck(storage?: StorageLike, rng: Rng = cryptoRng): Deck {
   try {
     const raw = storage?.getItem(KEY);
     if (raw) {
       const parsed: unknown = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        const cards = parsed.map(parseCode);
-        const unique = new Set(parsed);
-        if (cards.every((c) => c !== null) && unique.size === cards.length && cards.length <= 52) {
-          return { cards: cards as Card[] };
-        }
+      const stored = Array.isArray(parsed)
+        ? { cards: parsed, drawn: [] }
+        : (parsed as Record<string, unknown> | null);
+      const cards = parseCodes(stored?.cards);
+      const drawn = parseCodes(stored?.drawn);
+      if (cards && drawn) {
+        const all = [...cards, ...drawn].map(code);
+        if (new Set(all).size === all.length && all.length <= 52) return { cards, drawn };
       }
     }
   } catch {
@@ -97,7 +113,10 @@ export function loadDeck(storage?: StorageLike, rng: Rng = cryptoRng): Deck {
 
 export function saveDeck(storage: StorageLike | undefined, deck: Deck): void {
   try {
-    storage?.setItem(KEY, JSON.stringify(deck.cards.map(code)));
+    storage?.setItem(
+      KEY,
+      JSON.stringify({ cards: deck.cards.map(code), drawn: deck.drawn.map(code) }),
+    );
   } catch {
     // persistence is best-effort
   }

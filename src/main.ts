@@ -43,7 +43,7 @@ import { createDiceSound } from './app/sound';
 import { createImpactFeedback } from './app/impactFeedback';
 import { createEmphasis } from './scene/emphasis';
 import { createToolsController } from './app/tools/toolsController';
-import { createToolsPanel } from './ui/toolsPanel';
+import { createToolsPanel, type ToolTab } from './ui/toolsPanel';
 
 async function main(): Promise<void> {
   void initNative();
@@ -79,6 +79,7 @@ async function main(): Promise<void> {
   }
 
   let picker: Picker | undefined;
+  let controlsReady = false;
 
   // --- feel: sound, haptics, result emphasis ---
   const SOUND_KEY = 'dicer3d.sound';
@@ -141,7 +142,37 @@ async function main(): Promise<void> {
     controller.clear();
     picker?.reset();
     toast.hide();
+    updateControls();
     needsRender = true;
+  }
+
+  // --- main action: the big table button, shake and flick follow the dock's Dice | Tools view ---
+  const TOOL_LABEL: Record<ToolTab, string> = {
+    coin: 'Flip coin',
+    card: 'Draw card',
+    oracle: 'Ask oracle',
+    oracle2d6: 'Ask oracle 2d6',
+  };
+
+  function toolBusy(): boolean {
+    return tools.isBusy() || tools.isFlipping();
+  }
+
+  function runTool(): void {
+    if (toolBusy()) return;
+    const tab = toolsPanel.tab();
+    if (tab === 'coin') tools.flipCoin();
+    else if (tab === 'card') tools.drawCard();
+    else if (tab === 'oracle') tools.askOracle();
+    else tools.askOracle2d6(toolsPanel.likelihood());
+    updateControls();
+    needsRender = true;
+  }
+
+  /** Main button, shake or flick. Direction and strength apply only to dice rolls. */
+  function mainAction(opts?: ThrowOptions): void {
+    if (dock.view() === 'tools') runTool();
+    else doRoll(opts);
   }
 
   const initialSetId = loadDiceSetId();
@@ -208,7 +239,8 @@ async function main(): Promise<void> {
 
   const historyModal = createHistoryModal(document.body, history);
   const dock = createMobileDock($('#dock'), {
-    onRoll: () => doRoll(),
+    onMain: () => mainAction(),
+    onViewChange: () => updateControls(),
     onClear: doClear,
     onHistory: () => historyModal.open(),
     onSettings: () => settingsModal.open(),
@@ -241,43 +273,56 @@ async function main(): Promise<void> {
       historyModal.refresh();
       emphasis.start(dice, performance.now());
       void hapticRollSettled();
+      updateControls(); // a card flip ended: the main button is free again
       needsRender = true;
     },
-    onChange: () => toolsPanel.update({ busy: tools.isBusy(), cardsLeft: tools.cardsLeft() }),
+    onChange() {
+      toolsPanel.update({ cardsLeft: tools.cardsLeft() });
+      updateControls();
+    },
   });
-  const toolAction = (run: () => void) => (): void => {
-    dock.close();
-    run();
-    needsRender = true;
-  };
   const toolsPanel = createToolsPanel(dock.toolsContainer, {
-    onCoin: toolAction(() => tools.flipCoin()),
-    onDraw: toolAction(() => tools.drawCard()),
-    onCardTab: () => {
-      tools.showDeck();
+    onTab(tab) {
+      if (tab === 'card') tools.showDeck();
+      updateControls();
       needsRender = true;
     },
     onReshuffle: () => {
       tools.reshuffle();
       needsRender = true;
     },
-    onOracle: toolAction(() => tools.askOracle()),
-    onOracle2d6: (likelihood) => toolAction(() => tools.askOracle2d6(likelihood))(),
   });
-  toolsPanel.update({ busy: false, cardsLeft: tools.cardsLeft() });
+  toolsPanel.update({ cardsLeft: tools.cardsLeft() });
+  controlsReady = true;
 
   function updateControls(): void {
-    if (!picker) return; // picker calls this during its own setup
+    if (!controlsReady) return; // picker and tools call this during their own setup
+    if (dock.view() === 'dice') {
+      const rolling = controller.isRolling();
+      const canRoll = totalDiceCount(picker!.getRequest()) > 0;
+      dock.update({
+        label: 'Roll',
+        busy: rolling,
+        disabled: rolling || !canRoll,
+        hidden: !canRoll && !rolling,
+      });
+      return;
+    }
+    const tab = toolsPanel.tab();
+    const empty = tab === 'card' && tools.cardsLeft() === 0;
+    const busy = toolBusy();
     dock.update({
-      rolling: controller.isRolling(),
-      canRoll: totalDiceCount(picker.getRequest()) > 0,
+      label: empty ? 'Deck empty' : TOOL_LABEL[tab],
+      busy,
+      disabled: busy || empty,
+      hidden: false,
     });
   }
   updateControls();
 
   // --- gestures on the table ---
   // tap a settled die: reroll it; long-press a settled die: lock/unlock it;
-  // tap the card deck: draw a card;
+  // tap the card deck: draw a card; tap the settled coin: flip it again;
   // drag on the empty table and release: flick-throw the picker selection
   const LONG_PRESS_MS = 450;
   const TAP_SLOP_PX = 8;
@@ -299,9 +344,12 @@ async function main(): Promise<void> {
     return hit ? (controller.dice().find((die) => die.mesh === hit.object) ?? null) : null;
   }
 
-  function deckAt(event: { clientX: number; clientY: number }): boolean {
+  /** Tap action of the tool object under the pointer (deck: draw, settled coin: flip), if any. */
+  function toolTapAt(event: { clientX: number; clientY: number }): (() => void) | null {
     aim(event.clientX, event.clientY);
-    return tools.hitDeck(raycaster);
+    if (tools.hitDeck(raycaster)) return () => tools.drawCard();
+    if (tools.hitCoin(raycaster)) return () => tools.flipCoin();
+    return null;
   }
 
   function tablePoint(x: number, y: number): THREE.Vector3 | null {
@@ -320,7 +368,7 @@ async function main(): Promise<void> {
         // moved past the slop, or the long-press fired: no tap
         spent: boolean;
       }
-    | { kind: 'deck'; pointerId: number; x: number; y: number; spent: boolean }
+    | { kind: 'tool'; pointerId: number; run: () => void; x: number; y: number; spent: boolean }
     | { kind: 'flick'; pointerId: number; samples: PointerSample[] };
   let gesture: Gesture | null = null;
 
@@ -346,7 +394,7 @@ async function main(): Promise<void> {
     const a = tablePoint(last.x, last.y);
     const b = tablePoint(last.x + result.dirX * 40, last.y + result.dirY * 40);
     if (!a || !b) return;
-    doRoll({ direction: { x: b.x - a.x, z: b.z - a.z }, strength: result.strength });
+    mainAction({ direction: { x: b.x - a.x, z: b.z - a.z }, strength: result.strength });
   }
 
   canvas.addEventListener('pointerdown', (event) => {
@@ -355,6 +403,7 @@ async function main(): Promise<void> {
     if (controller.isRolling()) return;
     canvas.setPointerCapture(event.pointerId);
     const die = dieAt(event);
+    const toolTap = die ? null : toolTapAt(event);
     if (die) {
       gesture = {
         kind: 'die',
@@ -365,10 +414,11 @@ async function main(): Promise<void> {
         timer: window.setTimeout(onLongPress, LONG_PRESS_MS),
         spent: false,
       };
-    } else if (deckAt(event)) {
+    } else if (toolTap) {
       gesture = {
-        kind: 'deck',
+        kind: 'tool',
         pointerId: event.pointerId,
+        run: toolTap,
         x: event.clientX,
         y: event.clientY,
         spent: false,
@@ -384,7 +434,7 @@ async function main(): Promise<void> {
 
   canvas.addEventListener('pointermove', (event) => {
     if (!gesture) {
-      canvas.style.cursor = dieAt(event) || deckAt(event) ? 'pointer' : '';
+      canvas.style.cursor = dieAt(event) || toolTapAt(event) ? 'pointer' : '';
       return;
     }
     if (event.pointerId !== gesture.pointerId) return;
@@ -406,9 +456,9 @@ async function main(): Promise<void> {
     if (g.kind === 'flick') {
       g.samples.push({ x: event.clientX, y: event.clientY, t: event.timeStamp });
       flick(g.samples);
-    } else if (g.kind === 'deck') {
+    } else if (g.kind === 'tool') {
       if (!g.spent) {
-        tools.drawCard();
+        g.run();
         needsRender = true;
       }
     } else if (!g.spent && !controller.isLocked(g.die)) {
@@ -437,7 +487,7 @@ async function main(): Promise<void> {
       event.timeStamp,
     );
     // not while a dialog (settings, history) is open
-    if (strength !== null && !document.querySelector('dialog[open]')) doRoll({ strength });
+    if (strength !== null && !document.querySelector('dialog[open]')) mainAction({ strength });
   });
 
   // portrait views the table from a 90° azimuth — spin the tray logo to match
