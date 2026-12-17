@@ -5,11 +5,11 @@ import * as THREE from 'three';
 import type { Card } from '../core/deck';
 import { getDiceEnvironment } from '../dice/textures';
 import {
-  cardFontLoaded,
   CORNER_FRACTION,
   drawCardBack,
   drawCardFace,
-  loadCardFont,
+  loadCardFace,
+  readyCardFace,
   TEXTURE_H,
   TEXTURE_W,
 } from './cardArt';
@@ -178,7 +178,7 @@ export function disposeCoinMesh(mesh: THREE.Mesh, scene: THREE.Scene): void {
 }
 
 // --- cards -------------------------------------------------------------------
-// Card art lives in cardArt.ts. Card, deck and pile share one rounded slab
+// Card art (SVG faces, code-drawn back) lives in cardArt.ts. Card, deck and pile share one rounded slab
 // geometry (cardSlabGeometry) with three groups: 0 sides, 1 top (+Y), 2 bottom (−Y).
 
 const CARD_EDGE = '#efe9dc';
@@ -306,16 +306,21 @@ function cardMesh(thickness: number, materials: THREE.Material[]): THREE.Mesh {
 
 /**
  * Drawn card: back on local +Y, face on local −Y. Rotate π about local X to
- * show the face upright (canvas top toward −Z).
+ * show the face upright (canvas top toward −Z). If the face image is not
+ * decoded yet, the face is plain white and is painted once the image arrives
+ * (unless the card was disposed meanwhile); then `onFaceReady` asks for a render.
  */
-export function createCardMesh(card: Card): THREE.Mesh {
-  const face = artTexture((ctx) => drawCardFace(ctx, card));
-  if (!cardFontLoaded()) {
-    // drawn with the fallback serif: paint again once the index font is there
-    void loadCardFont().then((ok) => {
-      if (!ok) return;
-      drawCardFace((face.image as HTMLCanvasElement).getContext('2d')!, card);
+export function createCardMesh(card: Card, onFaceReady: () => void): THREE.Mesh {
+  const img = readyCardFace(card);
+  const face = artTexture((ctx) => drawCardFace(ctx, img));
+  if (!img) {
+    let disposed = false;
+    face.addEventListener('dispose', () => (disposed = true));
+    void loadCardFace(card).then((loaded) => {
+      if (!loaded || disposed) return;
+      drawCardFace((face.image as HTMLCanvasElement).getContext('2d')!, loaded);
       face.needsUpdate = true;
+      onFaceReady(); // the scene renders on demand
     });
   }
   return cardMesh(CARD_T, [plain(CARD_EDGE), textured(cardBackTexture(), 0.55), textured(face, 0.5)]);
@@ -323,7 +328,6 @@ export function createCardMesh(card: Card): THREE.Mesh {
 
 /** Deck block of unit height with the card back on top; set the height with setStackHeight. */
 export function createDeckMesh(): THREE.Mesh {
-  void loadCardFont(); // start early: the first drawn card then has the index font
   return cardMesh(1, [
     textured(stackSideTexture(), 0.8),
     textured(cardBackTexture(), 0.55),

@@ -9,14 +9,14 @@
       h2 { margin: 28px 0 10px; font-size: 16px; }
       .row { display: grid; grid-template-columns: repeat(13, 120px); gap: 10px; }
       figure { margin: 0; text-align: center; }
-      /* 4.5 % corner radius: the same cut as the 3D geometry */
-      canvas { display: block; width: 120px; height: 168px; border-radius: 5.4px; box-shadow: 0 2px 6px rgb(0 0 0 / 0.35); }
+      /* 5.2 % corner radius (12.5 / 240): the same cut as the 3D geometry */
+      canvas { display: block; width: 120px; height: 168px; border-radius: 6.25px; box-shadow: 0 2px 6px rgb(0 0 0 / 0.35); }
       figcaption { margin-top: 4px; font-size: 11px; }
     </style>
   </head>
   <body>
     <h1>Card art preview</h1>
-    <p>Dev page: the same drawing functions as the app (src/scene/cardArt.ts).</p>
+    <p>Dev page: the same loader and drawing functions as the app (src/scene/cardArt.ts). Faces: src/assets/cards.</p>
     <main id="cards"></main>
     <script type="module" src="./cards-preview.ts"></script>
   </body>

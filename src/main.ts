@@ -284,6 +284,9 @@ async function main(): Promise<void> {
       toolsPanel.update({ cards: tools.deckCards() });
       updateControls();
     },
+    onRedraw() {
+      needsRender = true;
+    },
   });
   const toolsPanel = createToolsPanel(dock.toolsContainer, {
     onTab(tab) {

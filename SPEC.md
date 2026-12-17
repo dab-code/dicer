@@ -100,7 +100,9 @@ gestures verified manually (`?debug` overlay prints each die's read value) and o
 - d20 on 20 glows gold, on 1 red. Impact sound and haptics follow hit strength.
 - Coin: Life/Death read from physics; an edge landing is nudged or relaunched.
   Deck: 52 cards (54 with the card oracle's jokers), drawn cards stay on a discard pile
-  until reshuffle. 1d6 oracle and
+  until reshuffle. Card faces: CC0 SVG files in src/assets/cards (Adrian Kennard's
+  "Ghost" deck; source and licence in LICENSE.md there), one file per card, fetched on
+  demand; the next card(s) are preloaded. The card back is drawn in code. 1d6 oracle and
   2d6 oracle (with likelihood) answer from thrown dice.
 - 20 thrown dice all settle within 8 s, in bounds; cocked dice are auto-nudged/rerolled.
 - Usable at 360 px width; ~60 fps with 20 dice on mid-range mobile.
@@ -111,4 +113,5 @@ Decisions confirmed 2026-06-11 (Rapier physics, full set, vanilla TS, history +
 modifiers + reroll/clear in v1). Open, not verified:
 - 60 fps with 20 dice not measured on a device.
 - iOS not supported, not tested.
+- Card faces (preview at /dev/cards-preview.html): first-face load time not checked on a phone.
 - Coin relief art (src/scene/coinArt.ts, preview at /dev/coin-preview.html): look and map build time not checked on a phone.

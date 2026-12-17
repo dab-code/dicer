@@ -62,6 +62,7 @@ import {
   disposeToolMesh,
   setStackHeight,
 } from '../../scene/toolMeshes';
+import { preloadCardFaces } from '../../scene/cardArt';
 
 /** Dice colour sets (DICE_SETS ids) for the 2d6 oracle. */
 export const ANSWER_DIE_SET = 'tangerine';
@@ -105,6 +106,8 @@ export interface ToolsDeps {
   onResult(result: RollResult, dice: readonly DieInstance[]): void;
   /** Busy state or deck size changed. */
   onChange(): void;
+  /** A card face image arrived after its card was shown: render the scene again. */
+  onRedraw(): void;
   rng?: Rng;
 }
 
@@ -454,8 +457,15 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
 
   // --- cards ---
 
+  /** Start loading the faces of the cards the next draw takes (a spread takes several). */
+  function preloadNext(): void {
+    const count = settings.enabled ? SPREADS[settings.spread].positions.length : 1;
+    preloadCardFaces(deck.cards.slice(0, count));
+  }
+
   function updateDeckMesh(): void {
     if (!deckMesh) return;
+    preloadNext();
     const n = cardsLeft(deck);
     const h = deckHeight(n);
     deckMesh.visible = n > 0;
@@ -511,7 +521,7 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
     const last = deck.drawn[deck.drawn.length - 1];
     if (last) {
       const { to, yaw } = landing(deck.drawn.length);
-      topMesh = createCardMesh(last);
+      topMesh = createCardMesh(last, deps.onRedraw);
       topMesh.position.copy(to);
       topMesh.rotation.set(Math.PI, yaw, 0, 'YXZ');
       scene.add(topMesh);
@@ -536,7 +546,7 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
     if (topMesh) disposeToolMesh(topMesh, scene);
     const last = deck.drawn[deck.drawn.length - 1]!;
     const { to, yaw } = landing(deck.drawn.length);
-    topMesh = createCardMesh(last);
+    topMesh = createCardMesh(last, deps.onRedraw);
     topMesh.position.copy(to);
     topMesh.rotation.set(Math.PI, yaw, 0, 'YXZ');
     scene.add(topMesh);
@@ -558,7 +568,7 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
     from.y = deckHeight(cardsLeft(deck) + 1) + CARD_T / 2;
     updateDeckMesh();
 
-    const mesh = createCardMesh(drawn.card);
+    const mesh = createCardMesh(drawn.card, deps.onRedraw);
     mesh.position.copy(from);
     mesh.rotation.set(0, place.yaw, 0, 'YXZ');
     scene.add(mesh);
@@ -664,6 +674,7 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
       saveOracleSettings(storage, settings);
       if (changed) reshuffle();
       else deps.onChange();
+      if (deckMesh) preloadNext();
     },
 
     deckCards: () => deck.cards,
