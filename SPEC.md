@@ -96,4 +96,4 @@ Decisions confirmed 2026-06-11 (Rapier physics, full set, vanilla TS, history +
 modifiers + reroll/clear in v1). Open, not verified:
 - 60 fps with 20 dice not measured on a device.
 - iOS not supported, not tested.
-- Coin legend size on small screens.
+- Coin relief art (src/scene/coinArt.ts, preview at /dev/coin-preview.html): look and map build time not checked on a phone.

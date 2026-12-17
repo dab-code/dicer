@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Coin art preview (dev)</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 24px;
+        background: #26272b;
+        color: #d8d8d8;
+        font: 14px/1.4 system-ui, sans-serif;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+        margin-bottom: 32px;
+      }
+      figure {
+        margin: 0;
+      }
+      canvas {
+        display: block;
+        width: 512px;
+        height: 512px;
+        background: #000;
+      }
+      canvas.small {
+        width: 105px;
+        height: 105px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Coin art preview</h1>
+    <p id="timing">Building maps...</p>
+    <div id="faces"></div>
+    <script type="module" src="./coinPreview.ts"></script>
+  </body>
+</html>

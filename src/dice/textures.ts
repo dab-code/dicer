@@ -55,6 +55,10 @@ export function setDiceEnvironment(texture: THREE.Texture): void {
   environment = texture;
 }
 
+export function getDiceEnvironment(): THREE.Texture | null {
+  return environment;
+}
+
 export function getDiceSet(id: string): DiceSet {
   return DICE_SETS.find((set) => set.id === id) ?? DICE_SETS[0]!;
 }

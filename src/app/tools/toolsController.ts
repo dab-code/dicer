@@ -41,6 +41,7 @@ import {
   createCoinMesh,
   createDeckMesh,
   createPileMesh,
+  disposeCoinMesh,
   disposeToolMesh,
   setStackHeight,
 } from '../../scene/toolMeshes';
@@ -222,7 +223,7 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
     oracleMode = null;
     if (coin) {
       physics.removeBody(coin.body);
-      disposeToolMesh(coin.mesh, scene);
+      disposeCoinMesh(coin.mesh, scene);
       coin = null;
     }
     feedbackTargets = [];
