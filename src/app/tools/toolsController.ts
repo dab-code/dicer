@@ -42,6 +42,7 @@ import {
   createDeckMesh,
   createPileMesh,
   disposeToolMesh,
+  setStackHeight,
 } from '../../scene/toolMeshes';
 
 /** Dice colour sets (DICE_SETS ids) for the 2d6 oracle. */
@@ -360,7 +361,7 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
     const n = cardsLeft(deck);
     const h = deckHeight(n);
     deckMesh.visible = n > 0;
-    deckMesh.scale.y = h;
+    setStackHeight(deckMesh, h);
     deckMesh.position.y = h / 2;
   }
 
@@ -369,7 +370,7 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
     if (!pileMesh) return;
     const h = Math.max(0, deck.drawn.length - 1) * CARD_STEP;
     pileMesh.visible = h > 0;
-    pileMesh.scale.y = Math.max(h, 0.001);
+    setStackHeight(pileMesh, Math.max(h, 0.001));
     pileMesh.position.y = h / 2;
   }
 

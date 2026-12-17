@@ -2,7 +2,14 @@
 // texture is painted on a canvas; disposeToolMesh frees geometry, materials
 // and textures of one mesh.
 import * as THREE from 'three';
-import { isRed, SUIT_SYMBOL, type Card } from '../core/deck';
+import type { Card } from '../core/deck';
+import {
+  CORNER_FRACTION,
+  drawCardBack,
+  drawCardFace,
+  TEXTURE_H,
+  TEXTURE_W,
+} from './cardArt';
 
 // about 3x a d6 across, so the engraving reads on a phone
 export const COIN_RADIUS = 1.9;
@@ -11,8 +18,6 @@ export const COIN_HALF_HEIGHT = 0.12;
 export const CARD_W = 4.8;
 export const CARD_H = 6.72;
 export const CARD_T = 0.02;
-
-const FONT = `'Arial', sans-serif`;
 
 function canvasTexture(
   width: number,
@@ -280,74 +285,130 @@ export function createCoinMesh(): THREE.Mesh {
 }
 
 // --- cards -------------------------------------------------------------------
+// Card art lives in cardArt.ts. Card, deck and pile share one rounded slab
+// geometry (cardSlabGeometry) with three groups: 0 sides, 1 top (+Y), 2 bottom (−Y).
 
-const CARD_EDGE = '#f1ede3';
-const TEX_W = 512; // sharp at the large card size on high-DPR phones
-const TEX_H = Math.round((TEX_W * CARD_H) / CARD_W);
+const CARD_EDGE = '#efe9dc';
+const CORNER_R = CORNER_FRACTION * CARD_W;
+const CORNER_SEGMENTS = 8;
+/** Paper thickness shown by the lines on the deck and pile sides. */
+const PAPER_STEP = 0.016;
+const LINES_PER_TILE = 2;
 
-function cardBack(): THREE.CanvasTexture {
-  return canvasTexture(TEX_W, TEX_H, (ctx) => {
-    ctx.fillStyle = '#fffefb';
-    ctx.fillRect(0, 0, TEX_W, TEX_H);
-    const m = TEX_W * 0.055;
-    ctx.fillStyle = '#38456e';
-    ctx.fillRect(m, m, TEX_W - 2 * m, TEX_H - 2 * m);
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(m, m, TEX_W - 2 * m, TEX_H - 2 * m);
-    ctx.clip();
-    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-    ctx.lineWidth = TEX_W * 0.012;
-    const step = TEX_W * 0.086;
-    for (let d = -TEX_H; d < TEX_W + TEX_H; d += step) {
-      ctx.beginPath();
-      ctx.moveTo(d, 0);
-      ctx.lineTo(d + TEX_H, TEX_H);
-      ctx.moveTo(d, TEX_H);
-      ctx.lineTo(d + TEX_H, 0);
-      ctx.stroke();
-    }
-    ctx.restore();
-  });
+/** The one back texture for every card, deck and pile; never disposed. */
+let backTexture: THREE.CanvasTexture | null = null;
+
+function artTexture(paint: (ctx: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
+  const texture = canvasTexture(TEXTURE_W, TEXTURE_H, paint);
+  texture.anisotropy = 8;
+  return texture;
 }
 
-function cardFace(card: Card): THREE.CanvasTexture {
-  const w = TEX_W;
-  return canvasTexture(w, TEX_H, (ctx) => {
-    ctx.fillStyle = '#fffefb';
-    ctx.fillRect(0, 0, w, TEX_H);
-    ctx.strokeStyle = '#e6e4dd';
-    ctx.lineWidth = w * 0.016;
-    ctx.strokeRect(w * 0.03, w * 0.03, w - w * 0.06, TEX_H - w * 0.06);
+function cardBackTexture(): THREE.CanvasTexture {
+  backTexture ??= artTexture(drawCardBack);
+  return backTexture;
+}
 
-    const color = isRed(card) ? '#c8303f' : '#1f1f23';
-    const suit = SUIT_SYMBOL[card.suit];
-    ctx.fillStyle = color;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-
-    // large corner index: rank over suit, readable when the card is small on screen
-    const corner = (): void => {
-      ctx.font = `700 ${w * (card.rank === '10' ? 0.2 : 0.24)}px ${FONT}`;
-      ctx.fillText(card.rank, w * 0.17, w * 0.18);
-      ctx.font = `400 ${w * 0.2}px ${FONT}`;
-      ctx.fillText(suit, w * 0.17, w * 0.4);
-    };
-    corner();
-    ctx.save();
-    ctx.translate(w, TEX_H);
-    ctx.rotate(Math.PI);
-    corner();
-    ctx.restore();
-
-    const isFace = card.rank === 'J' || card.rank === 'Q' || card.rank === 'K';
-    ctx.font = `400 ${w * (card.rank === 'A' ? 0.6 : 0.44)}px ${FONT}`;
-    ctx.fillText(suit, w / 2, TEX_H / 2 + (isFace ? -w * 0.1 : w * 0.02));
-    if (isFace) {
-      ctx.font = `700 ${w * 0.26}px ${FONT}`;
-      ctx.fillText(card.rank, w / 2, TEX_H / 2 + w * 0.27);
+/** Fine dark lines on off-white, LINES_PER_TILE cards per texture tile (repeats in v). */
+function stackSideTexture(): THREE.CanvasTexture {
+  const band = 16;
+  const texture = canvasTexture(4, band * LINES_PER_TILE, (ctx) => {
+    for (let i = 0; i < LINES_PER_TILE; i++) {
+      const y = i * band;
+      ctx.fillStyle = CARD_EDGE;
+      ctx.fillRect(0, y, 4, band);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, y + 1, 4, 2);
+      ctx.fillStyle = '#8f8676';
+      ctx.fillRect(0, y + band - 3, 4, 2);
     }
   });
+  texture.wrapT = THREE.RepeatWrapping;
+  return texture;
+}
+
+/**
+ * Rounded-rectangle slab, CARD_W x CARD_H in XZ and `thickness` in Y.
+ * UVs: the top face (+Y) shows the canvas upright when seen from above with
+ * canvas top toward −Z; the bottom face (−Y) has canvas top toward +Z and
+ * canvas right toward +X, so after a π turn about X it shows upright from
+ * above with canvas top toward −Z (same as the old BoxGeometry faces). Sides:
+ * v runs 0 → 1 from bottom to top.
+ */
+export function cardSlabGeometry(thickness: number): THREE.BufferGeometry {
+  // outline in XZ, angle θ from +X toward +Z, one quarter circle per corner
+  const outline: { x: number; z: number; nx: number; nz: number }[] = [];
+  const hx = CARD_W / 2 - CORNER_R;
+  const hz = CARD_H / 2 - CORNER_R;
+  const centres = [
+    [hx, hz],
+    [-hx, hz],
+    [-hx, -hz],
+    [hx, -hz],
+  ] as const;
+  centres.forEach(([cx, cz], k) => {
+    for (let i = 0; i <= CORNER_SEGMENTS; i++) {
+      const a = ((k + i / CORNER_SEGMENTS) * Math.PI) / 2;
+      const nx = Math.cos(a);
+      const nz = Math.sin(a);
+      outline.push({ x: cx + CORNER_R * nx, z: cz + CORNER_R * nz, nx, nz });
+    }
+  });
+  const n = outline.length;
+  const y = thickness / 2;
+  const position: number[] = [];
+  const normal: number[] = [];
+  const uv: number[] = [];
+  const index: number[] = [];
+  const vertex = (px: number, py: number, pz: number, nx: number, ny: number, nz: number, u: number, v: number): number => {
+    position.push(px, py, pz);
+    normal.push(nx, ny, nz);
+    uv.push(u, v);
+    return position.length / 3 - 1;
+  };
+  const geometry = new THREE.BufferGeometry();
+
+  // sides: rising θ walks the outline so that (B_i, T_i+1, B_i+1) faces outward
+  for (const p of outline) {
+    vertex(p.x, -y, p.z, p.nx, 0, p.nz, 0.5, 0);
+    vertex(p.x, y, p.z, p.nx, 0, p.nz, 0.5, 1);
+  }
+  for (let i = 0; i < n; i++) {
+    const b0 = 2 * i;
+    const b1 = 2 * ((i + 1) % n);
+    index.push(b0, b1 + 1, b1, b0, b0 + 1, b1 + 1);
+  }
+  geometry.addGroup(0, index.length, 0);
+
+  // top and bottom: triangle fans from the centre (the outline is convex)
+  for (const side of [1, -1]) {
+    const start = index.length;
+    const u = (x: number): number => (x + CARD_W / 2) / CARD_W;
+    const v = (z: number): number => (side > 0 ? CARD_H / 2 - z : z + CARD_H / 2) / CARD_H;
+    const c = vertex(0, side * y, 0, 0, side, 0, 0.5, 0.5);
+    for (const p of outline) vertex(p.x, side * y, p.z, 0, side, 0, u(p.x), v(p.z));
+    for (let i = 0; i < n; i++) {
+      const a = c + 1 + i;
+      const b = c + 1 + ((i + 1) % n);
+      // (c, a, b) faces −Y for rising θ
+      if (side > 0) index.push(c, b, a);
+      else index.push(c, a, b);
+    }
+    geometry.addGroup(start, index.length - start, side > 0 ? 1 : 2);
+  }
+
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geometry.setIndex(index);
+  return geometry;
+}
+
+function cardMesh(thickness: number, materials: THREE.Material[]): THREE.Mesh {
+  const mesh = new THREE.Mesh(cardSlabGeometry(thickness), materials);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
 }
 
 /**
@@ -355,43 +416,33 @@ function cardFace(card: Card): THREE.CanvasTexture {
  * show the face upright (canvas top toward −Z).
  */
 export function createCardMesh(card: Card): THREE.Mesh {
-  const edge = plain(CARD_EDGE);
-  // BoxGeometry material order: +x, −x, +y, −y, +z, −z
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(CARD_W, CARD_T, CARD_H), [
-    edge,
-    edge,
-    textured(cardBack()),
-    textured(cardFace(card), 0.5),
-    edge,
-    edge,
+  return cardMesh(CARD_T, [
+    plain(CARD_EDGE),
+    textured(cardBackTexture(), 0.55),
+    textured(artTexture((ctx) => drawCardFace(ctx, card)), 0.5),
   ]);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return mesh;
 }
 
-/** Deck block of unit height with the card back on top; scale.y sets the height. */
+/** Deck block of unit height with the card back on top; set the height with setStackHeight. */
 export function createDeckMesh(): THREE.Mesh {
-  const edge = plain(CARD_EDGE, 0.8);
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(CARD_W, 1, CARD_H), [
-    edge,
-    edge,
-    textured(cardBack()),
-    edge,
-    edge,
-    edge,
+  return cardMesh(1, [
+    textured(stackSideTexture(), 0.8),
+    textured(cardBackTexture(), 0.55),
+    plain(CARD_EDGE, 0.8),
   ]);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return mesh;
 }
 
-/** Discard pile body of unit height (card edges all round); scale.y sets the height. */
+/** Discard pile body of unit height (card edges all round); set the height with setStackHeight. */
 export function createPileMesh(): THREE.Mesh {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(CARD_W, 1, CARD_H), plain(CARD_EDGE, 0.8));
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return mesh;
+  const edge = plain(CARD_EDGE, 0.8);
+  return cardMesh(1, [textured(stackSideTexture(), 0.8), edge, edge]);
+}
+
+/** Scale a deck or pile block to `height` and keep one side line per card. */
+export function setStackHeight(mesh: THREE.Mesh, height: number): void {
+  mesh.scale.y = height;
+  const sides = (mesh.material as THREE.MeshStandardMaterial[])[0]!;
+  sides.map!.repeat.y = height / (PAPER_STEP * LINES_PER_TILE);
 }
 
 export function disposeToolMesh(mesh: THREE.Mesh, scene: THREE.Scene): void {
@@ -399,7 +450,8 @@ export function disposeToolMesh(mesh: THREE.Mesh, scene: THREE.Scene): void {
   mesh.geometry.dispose();
   const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
   for (const material of new Set(materials)) {
-    (material as THREE.MeshStandardMaterial).map?.dispose();
+    const map = (material as THREE.MeshStandardMaterial).map;
+    if (map !== backTexture) map?.dispose(); // the shared card back stays
     material.dispose();
   }
 }
