@@ -4,6 +4,7 @@
 // Every function draws in a 100 x 140 unit space (the card is 1 : 1.4);
 // drawCardFace and drawCardBack scale it to the canvas size. No three.js here:
 // the dev preview page (dev/cards-preview.html) calls these functions too.
+import '@fontsource/unifrakturcook/latin-700.css';
 import type { Card, Rank, Suit } from '../core/deck';
 
 /** Canvas size of one card texture: sharp at about 40 % of a phone screen width. */
@@ -28,8 +29,28 @@ const ERMINE: Tone = ['#f4f4f4', '#dddddd'];
 const STEEL: Tone = ['#c9c9c9', '#acacac'];
 const GREY_HAIR: Tone = ['#bdbdbd', '#9d9d9d'];
 const INK = '#2a2a2a';
-// slanted, calligraphic look for the ranks; every stack ends in a font that exists
-const RANK_FONT = `italic 700 15px 'Palatino Linotype', Palatino, 'Book Antiqua', 'Noto Serif', Georgia, serif`;
+// blackletter ranks (bundled web font); the serif stack is the fallback if it fails to load
+const RANK_FAMILY = 'UnifrakturCook';
+const RANK_FONT = `700 15px '${RANK_FAMILY}', 'Palatino Linotype', Palatino, 'Noto Serif', Georgia, serif`;
+
+let fontLoad: Promise<boolean> | null = null;
+
+/**
+ * Load the index font once. Canvas text does not wait for a web font, so call
+ * this before drawing faces. Resolves false if loading fails.
+ */
+export function loadCardFont(): Promise<boolean> {
+  fontLoad ??= document.fonts.load(`700 40px '${RANK_FAMILY}'`).then(
+    (faces) => faces.length > 0,
+    () => false,
+  );
+  return fontLoad;
+}
+
+/** True when a face drawn now gets the index font. */
+export function cardFontLoaded(): boolean {
+  return document.fonts.check(`700 40px '${RANK_FAMILY}'`);
+}
 
 export function suitTone(suit: Suit): Tone {
   return suit === 'H' || suit === 'D' ? RED : BLACK;
@@ -178,7 +199,7 @@ function drawIndex(ctx: Ctx, card: Card, x: number, y: number): void {
   // every rank (also "10") gets the width of one letter
   const width = ctx.measureText(card.rank).width;
   ctx.translate(x, y);
-  ctx.scale(Math.min(1, 10 / width), 1);
+  ctx.scale(Math.min(1, 11 / width), 1);
   ctx.fillText(card.rank, 0, 0);
   ctx.restore();
   drawSuit(ctx, card.suit, x - 0.6, y + 5.2, 5.6);

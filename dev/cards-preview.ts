@@ -1,6 +1,6 @@
 // Dev-only preview of the card art: not part of the production build.
 import { RANKS, SUITS, cardName, type Card } from '../src/core/deck';
-import { drawCardBack, drawCardFace, TEXTURE_H, TEXTURE_W } from '../src/scene/cardArt';
+import { drawCardBack, drawCardFace, loadCardFont, TEXTURE_H, TEXTURE_W } from '../src/scene/cardArt';
 
 const root = document.getElementById('cards')!;
 
@@ -25,6 +25,7 @@ function section(title: string): HTMLElement {
   return row;
 }
 
+if (!(await loadCardFont())) console.warn('Card index font did not load: fallback serif');
 tile(section('Back'), 'Back', drawCardBack);
 const SUIT_TITLE = { S: 'Spades', H: 'Hearts', D: 'Diamonds', C: 'Clubs' } as const;
 for (const suit of SUITS) {

@@ -21,6 +21,7 @@
     "@dimforge/rapier3d-compat": "^0.14.0",
     "@fontsource-variable/bricolage-grotesque": "^5.2.10",
     "@fontsource/ibm-plex-mono": "^5.2.7",
+    "@fontsource/unifrakturcook": "^5.3.1",
     "three": "^0.170.0"
   },
   "devDependencies": {
