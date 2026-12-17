@@ -1,3 +1,4 @@
+import { formatRules } from './rules';
 import { REQUEST_DIE_TYPES, type DieResult, type RollRequest } from './types';
 
 /** "2d6+3 + 1d20" — one term per die type, each with its own modifier. */
@@ -6,7 +7,7 @@ export function formatNotation(request: RollRequest): string {
   for (const type of REQUEST_DIE_TYPES) {
     const count = request.counts[type] ?? 0;
     if (count <= 0) continue;
-    let term = `${count}${type}`;
+    let term = `${count}${type}${formatRules(type, request.rules?.[type])}`;
     const modifier = request.modifiers[type] ?? 0;
     if (modifier > 0) term += `+${modifier}`;
     else if (modifier < 0) term += `−${-modifier}`;
@@ -22,7 +23,7 @@ export function totalDiceCount(request: RollRequest): number {
 /** Sum of the per-type modifiers, counting only types actually being rolled. */
 export function totalModifier(request: RollRequest): number {
   return REQUEST_DIE_TYPES.reduce(
-    (sum, type) => sum + ((request.counts[type] ?? 0) > 0 ? (request.modifiers[type] ?? 0) : 0),
+    (sum, type) => sum + ((request.counts[type] ?? 0) > 0 ? request.modifiers[type] ?? 0 : 0),
     0,
   );
 }

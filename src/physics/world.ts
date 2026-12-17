@@ -8,16 +8,19 @@ export const TABLE = {
 };
 
 export const PHYSICS_STEP_MS = 1000 / 60;
+export const GRAVITY_Y = -40;
 
 export interface PhysicsWorld {
   step(): void;
   createDieBody(spec: DieSpec, radius: number): RAPIER.RigidBody;
   removeBody(body: RAPIER.RigidBody): void;
+  /** Thin cylinder along local Y (S4 coin). */
+  createCoinBody(radius: number, halfHeight: number): RAPIER.RigidBody;
 }
 
 export async function createPhysicsWorld(): Promise<PhysicsWorld> {
   await RAPIER.init();
-  const world = new RAPIER.World({ x: 0, y: -40, z: 0 });
+  const world = new RAPIER.World({ x: 0, y: GRAVITY_Y, z: 0 });
   world.timestep = PHYSICS_STEP_MS / 1000;
 
   const { width: w, depth: d, wallHeight: h } = TABLE;
@@ -62,6 +65,17 @@ export async function createPhysicsWorld(): Promise<PhysicsWorld> {
 
     removeBody(body) {
       world.removeRigidBody(body);
+    },
+
+    createCoinBody(radius, halfHeight) {
+      const body = world.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic().setAngularDamping(0.3).setCcdEnabled(true),
+      );
+      world.createCollider(
+        RAPIER.ColliderDesc.cylinder(halfHeight, radius).setFriction(0.5).setRestitution(0.35),
+        body,
+      );
+      return body;
     },
   };
 }

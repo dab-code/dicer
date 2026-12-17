@@ -4,9 +4,16 @@ export interface SettingsModalOptions {
   diceSetId: string;
   trayColor: string;
   trayImage: string | null;
+  sound: boolean;
+  haptics: boolean;
+  shake: boolean;
   onDiceSet(id: string): void;
   onTrayColor(color: string): void;
   onTrayImage(dataUrl: string | null): void;
+  onSound(on: boolean): void;
+  onHaptics(on: boolean): void;
+  /** Called inside the switch's user gesture (motion permission needs one). */
+  onShake(on: boolean): void;
 }
 
 export interface SettingsModal {
@@ -141,6 +148,14 @@ export function createSettingsModal(
     opts.onTrayImage(null);
   });
 
+  // --- sound & haptics ---------------------------------------------------
+  const feedbackSection = section('Feedback');
+  feedbackSection.append(
+    toggle('Sound', opts.sound, opts.onSound),
+    toggle('Haptics', opts.haptics, opts.onHaptics),
+    toggle('Shake to roll', opts.shake, opts.onShake),
+  );
+
   // --- dialog plumbing ----------------------------------------------------
   container.appendChild(dialog);
   closeBtn.addEventListener('click', () => dialog.close());
@@ -157,6 +172,23 @@ export function createSettingsModal(
   return {
     open: () => dialog.showModal(),
   };
+}
+
+/** A labelled on/off switch row. */
+function toggle(label: string, checked: boolean, onChange: (on: boolean) => void): HTMLElement {
+  const row = document.createElement('label');
+  row.className = 'settings-toggle';
+  const text = document.createElement('span');
+  text.textContent = label;
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.setAttribute('role', 'switch');
+  // without it the name includes the checkbox value "on"
+  input.setAttribute('aria-label', label);
+  input.checked = checked;
+  input.addEventListener('change', () => onChange(input.checked));
+  row.append(text, input);
+  return row;
 }
 
 /** <input type=color> only accepts #rrggbb. */

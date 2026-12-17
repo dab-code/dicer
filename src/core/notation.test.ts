@@ -48,6 +48,58 @@ describe('formatNotation', () => {
   });
 });
 
+describe('formatNotation with rules', () => {
+  const rules = (
+    r: NonNullable<RollRequest['rules']>,
+    counts: RollRequest['counts'],
+  ): RollRequest => ({
+    counts,
+    modifiers: {},
+    rules: r,
+  });
+
+  it('formats keep highest and lowest', () => {
+    expect(formatNotation(rules({ d6: { keep: { mode: 'highest', count: 3 } } }, { d6: 4 }))).toBe(
+      '4d6kh3',
+    );
+    expect(formatNotation(rules({ d20: { keep: { mode: 'lowest', count: 1 } } }, { d20: 2 }))).toBe(
+      '2d20kl1',
+    );
+  });
+
+  it('formats exploding, reroll 1s and success pool', () => {
+    expect(formatNotation(rules({ d6: { explode: true } }, { d6: 3 }))).toBe('3d6!');
+    expect(formatNotation(rules({ d6: { rerollOnes: true } }, { d6: 4 }))).toBe('4d6r1');
+    expect(formatNotation(rules({ d10: { successTarget: 7 } }, { d10: 6 }))).toBe('6d10≥7');
+  });
+
+  it('combines rules in fixed order before the modifier', () => {
+    const r: RollRequest = {
+      counts: { d6: 4 },
+      modifiers: { d6: 2 },
+      rules: {
+        d6: {
+          successTarget: 5,
+          keep: { mode: 'highest', count: 3 },
+          explode: true,
+          rerollOnes: true,
+        },
+      },
+    };
+    expect(formatNotation(r)).toBe('4d6r1!kh3≥5+2');
+  });
+
+  it('shows rules per term and skips ineffective d100 rules', () => {
+    expect(
+      formatNotation(rules({ d6: { explode: true }, d100: { explode: true } }, { d6: 1, d100: 1 })),
+    ).toBe('1d6! + 1d100');
+  });
+
+  it('gives the plain output for an empty rules object', () => {
+    expect(formatNotation({ counts: { d6: 2 }, modifiers: {}, rules: {} })).toBe('2d6');
+  });
+});
+
 describe('totalDiceCount', () => {
   it('sums all requested dice', () => {
     expect(totalDiceCount(req({ d4: 2, d6: 1, d100: 3 }))).toBe(6);

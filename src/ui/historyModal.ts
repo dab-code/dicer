@@ -1,4 +1,6 @@
 import type { HistoryStore } from '../core/history';
+import { normalizeRules } from '../core/rules';
+import { REQUEST_DIE_TYPES, type DieResult } from '../core/types';
 
 export interface HistoryModal {
   open(): void;
@@ -63,14 +65,31 @@ export function createHistoryModal(container: HTMLElement, history: HistoryStore
       notation.textContent = entry.notation;
       const values = document.createElement('span');
       values.className = 'history-values';
-      values.textContent = entry.dice.map((d) => d.value).join(' · ');
+      entry.dice.forEach((d, i) => {
+        if (i > 0) values.append(' · ');
+        values.append(dieChip(d));
+      });
+      const { request, successes } = entry;
+      if (successes !== undefined) {
+        const s = document.createElement('span');
+        s.className = 'result-successes';
+        s.textContent = `  ${successes} ${successes === 1 ? 'success' : 'successes'}`;
+        values.append(s);
+      }
+      // a roll with only pool terms has no total: show the success count instead
+      const poolOnly =
+        successes !== undefined &&
+        REQUEST_DIE_TYPES.filter((t) => (request.counts[t] ?? 0) > 0).every(
+          (t) => normalizeRules(t, request.rules?.[t])?.successTarget !== undefined,
+        );
       info.append(notation, values);
 
       const right = document.createElement('div');
       right.className = 'history-entry-right';
       const total = document.createElement('span');
       total.className = 'history-total';
-      total.textContent = String(entry.total);
+      total.textContent = entry.text ?? String(poolOnly ? successes : entry.total);
+      total.classList.toggle('history-text', entry.text !== undefined); // S4 tool result
       const time = document.createElement('span');
       time.className = 'history-time';
       time.textContent = new Date(entry.timestamp).toLocaleTimeString([], {
@@ -93,4 +112,24 @@ export function createHistoryModal(container: HTMLElement, history: HistoryStore
     },
     refresh,
   };
+}
+
+/** One die value: dropped dice are struck through, ! = exploded, ↻ = rerolled. */
+function dieChip(d: DieResult): HTMLElement {
+  const el = document.createElement('span');
+  el.className = 'result-die';
+  el.classList.toggle('dropped', !!d.dropped);
+  el.classList.toggle('success', !!d.success);
+  el.textContent = String(d.value);
+  if (d.exploded) el.append(mark('!', 'exploded'));
+  if (d.rerolled) el.append(mark('↻', 'rerolled'));
+  return el;
+}
+
+function mark(sign: string, title: string): HTMLElement {
+  const el = document.createElement('span');
+  el.className = 'result-mark';
+  el.textContent = sign;
+  el.title = title;
+  return el;
 }

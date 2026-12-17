@@ -1,5 +1,10 @@
+export type DockView = 'dice' | 'tools';
+
 export interface MobileDockHandlers {
-  onRoll(): void;
+  /** Main button: roll the dice (Dice view) or run the selected tool (Tools view). */
+  onMain(): void;
+  /** The Dice | Tools switch changed: refresh the main button. */
+  onViewChange(): void;
   onClear(): void;
   onHistory(): void;
   onSettings(): void;
@@ -9,7 +14,11 @@ export interface MobileDock {
   /** Hosts for the picker rows and the notation preview line. */
   pickerContainer: HTMLElement;
   previewEl: HTMLElement;
-  update(state: { rolling: boolean; canRoll: boolean }): void;
+  /** Host for the solo tools panel (S4). */
+  toolsContainer: HTMLElement;
+  view(): DockView;
+  /** Main button state; `busy` shows the "..." dots in place of the label. */
+  update(state: { label: string; busy: boolean; disabled: boolean; hidden: boolean }): void;
   close(): void;
 }
 
@@ -24,8 +33,8 @@ const DIE_ICON = `
 </svg>`;
 
 /**
- * Floating dice UI: a popover sheet anchored to the bottom-right with the
- * dice picker, plus a Roll FAB. On mobile a die pill toggles the sheet; on
+ * Floating dice UI: a popover sheet anchored to the bottom-right with a
+ * Dice | Tools switch (dice picker or solo tools), plus a Roll FAB. On mobile a die pill toggles the sheet; on
  * desktop the sheet is always open and the pill is hidden (CSS).
  */
 export function createMobileDock(container: HTMLElement, handlers: MobileDockHandlers): MobileDock {
@@ -38,9 +47,21 @@ export function createMobileDock(container: HTMLElement, handlers: MobileDockHan
   sheetBody.className = 'dock-sheet-body';
   const header = document.createElement('div');
   header.className = 'dock-header';
-  const headerTitle = document.createElement('span');
-  headerTitle.className = 'dock-title';
-  headerTitle.textContent = 'Choose your dice';
+  // Dice | Tools switch: the sheet shows one view, so a tool's action button is never below the picker
+  const viewSeg = document.createElement('div');
+  viewSeg.className = 'picker-seg dock-view-seg';
+  viewSeg.setAttribute('role', 'group');
+  viewSeg.setAttribute('aria-label', 'Dice or tools');
+  const viewBtn = (label: string): HTMLButtonElement => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'picker-seg-btn';
+    button.textContent = label;
+    viewSeg.appendChild(button);
+    return button;
+  };
+  const diceViewBtn = viewBtn('Dice');
+  const toolsViewBtn = viewBtn('Tools');
   const historyBtn = document.createElement('button');
   historyBtn.type = 'button';
   historyBtn.className = 'dock-icon-btn';
@@ -65,19 +86,44 @@ export function createMobileDock(container: HTMLElement, handlers: MobileDockHan
   const headerActions = document.createElement('div');
   headerActions.className = 'dock-actions';
   headerActions.append(historyBtn, cogBtn);
-  header.append(headerTitle, headerActions);
+  header.append(viewSeg, headerActions);
   const previewEl = document.createElement('div');
   previewEl.id = 'notation-preview';
   previewEl.setAttribute('aria-live', 'polite');
   const pickerContainer = document.createElement('div');
   pickerContainer.id = 'picker';
-  sheetBody.append(header, previewEl, pickerContainer);
+  const toolsContainer = document.createElement('div'); // S4 solo tools
+  toolsContainer.className = 'dock-tools';
+  sheetBody.append(header, previewEl, pickerContainer, toolsContainer);
   const clearBtn = document.createElement('button');
   clearBtn.type = 'button';
   clearBtn.className = 'dock-clear';
   clearBtn.textContent = 'Clear table';
 
   sheet.append(sheetBody, clearBtn);
+
+  // the dock lives for the whole page session, so a closure variable keeps the last view;
+  // the main button follows the view (only the switch changes it, not Clear)
+  let view: DockView = 'dice';
+  function setView(next: DockView): void {
+    view = next;
+    const tools = next === 'tools';
+    diceViewBtn.classList.toggle('selected', !tools);
+    toolsViewBtn.classList.toggle('selected', tools);
+    diceViewBtn.setAttribute('aria-pressed', String(!tools));
+    toolsViewBtn.setAttribute('aria-pressed', String(tools));
+    previewEl.hidden = tools;
+    pickerContainer.hidden = tools;
+    toolsContainer.hidden = !tools;
+    sheet.scrollTop = 0;
+  }
+  const switchView = (next: DockView): void => {
+    setView(next);
+    handlers.onViewChange();
+  };
+  diceViewBtn.addEventListener('click', () => switchView('dice'));
+  toolsViewBtn.addEventListener('click', () => switchView('tools'));
+  setView('dice');
 
   const bar = document.createElement('div');
   bar.className = 'dock-bar';
@@ -109,18 +155,25 @@ export function createMobileDock(container: HTMLElement, handlers: MobileDockHan
   cogBtn.addEventListener('click', handlers.onSettings);
   rollBtn.addEventListener('click', () => {
     setOpen(false);
-    handlers.onRoll();
+    handlers.onMain();
   });
 
   return {
     pickerContainer,
     previewEl,
-    update({ rolling, canRoll }) {
-      rollBtn.disabled = rolling || !canRoll;
-      rollBtn.classList.toggle('hidden', !canRoll && !rolling);
-      rollBtn.innerHTML = rolling
-        ? '<span class="roll-dot"></span><span class="roll-dot"></span><span class="roll-dot"></span>'
-        : 'Roll';
+    toolsContainer,
+    view: () => view,
+    update({ label, busy, disabled, hidden }) {
+      rollBtn.disabled = disabled;
+      rollBtn.classList.toggle('hidden', hidden);
+      rollBtn.setAttribute('aria-label', busy ? `${label}, in progress` : label);
+      rollBtn.setAttribute('aria-busy', String(busy));
+      if (busy) {
+        rollBtn.innerHTML =
+          '<span class="roll-dot"></span><span class="roll-dot"></span><span class="roll-dot"></span>';
+      } else {
+        rollBtn.textContent = label;
+      }
     },
     close: () => setOpen(false),
   };

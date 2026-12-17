@@ -6,7 +6,13 @@ import type { PhysicsWorld } from '../physics/world';
 import type { FaceRead } from './faceReader';
 import { DIE_SPECS, type DieSpec } from './geometryData';
 import { buildDieGeometry } from './diceGeometry';
-import { createDieMaterial, getDiceSet, DEFAULT_SET_ID } from './textures';
+import {
+  createDieMaterial,
+  getDiceSet,
+  getDiceMaterial,
+  DEFAULT_SET_ID,
+  DEFAULT_MATERIAL_ID,
+} from './textures';
 
 export const DIE_RADIUS = 1.15;
 
@@ -30,20 +36,41 @@ export interface DieInstance {
 }
 
 const geometryCache = new Map<PhysicalDieType, THREE.BufferGeometry>();
-// materials are cached per colorway and die type: "ink:d20"
+// materials are cached per colorway, finish and die type: "ink:metal:d20"
 const materialCache = new Map<string, THREE.MeshStandardMaterial>();
 
 let activeSetId = DEFAULT_SET_ID;
+let activeMaterialId = DEFAULT_MATERIAL_ID;
+
+export function setActiveDiceMaterial(id: string): void {
+  activeMaterialId = getDiceMaterial(id).id;
+}
+
+/**
+ * Dispose cached materials (and their textures) that are not the active
+ * look and not used by a die in `inUse` (e.g. oracle dice keep their own
+ * colour). A kept material stays cached; a later prune disposes it.
+ */
+export function pruneDieMaterials(inUse: readonly DieInstance[] = []): void {
+  const prefix = `${activeSetId}:${activeMaterialId}:`;
+  const used = new Set<THREE.Material | THREE.Material[]>(inUse.map((die) => die.mesh.material));
+  for (const [key, material] of materialCache) {
+    if (key.startsWith(prefix) || used.has(material)) continue;
+    material.map?.dispose();
+    material.dispose();
+    materialCache.delete(key);
+  }
+}
 
 export function setActiveDiceSet(id: string): void {
   activeSetId = getDiceSet(id).id;
 }
 
-export function getDieMaterial(spec: DieSpec): THREE.MeshStandardMaterial {
-  const key = `${activeSetId}:${spec.type}`;
+export function getDieMaterial(spec: DieSpec, setId = activeSetId): THREE.MeshStandardMaterial {
+  const key = `${setId}:${activeMaterialId}:${spec.type}`;
   let material = materialCache.get(key);
   if (!material) {
-    material = createDieMaterial(spec, getDiceSet(activeSetId));
+    material = createDieMaterial(spec, getDiceSet(setId), activeMaterialId);
     materialCache.set(key, material);
   }
   return material;
@@ -57,6 +84,8 @@ export function createDie(
   pairId: number | null,
   scene: THREE.Scene,
   physics: PhysicsWorld,
+  /** Optional colour set for this die only (oracle dice); default is the active set. */
+  setId?: string,
 ): DieInstance {
   const spec = DIE_SPECS[type];
 
@@ -66,7 +95,7 @@ export function createDie(
     geometryCache.set(type, geometry);
   }
 
-  const mesh = new THREE.Mesh(geometry, getDieMaterial(spec));
+  const mesh = new THREE.Mesh(geometry, getDieMaterial(spec, setId));
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   scene.add(mesh);

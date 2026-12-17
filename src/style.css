@@ -501,6 +501,24 @@ button:disabled {
   box-shadow: 0 0 0 2px var(--ink);
 }
 
+.material-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.dice-material {
+  flex: 1;
+  padding: 6px 0;
+  border-radius: 8px;
+  font-size: 13px;
+  border: 1px solid var(--hairline);
+}
+
+.dice-material.selected {
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
 /* ---- sheet footer actions ---- */
 
 .dock-clear {
@@ -868,4 +886,582 @@ button:disabled {
   font-size: 13px;
   font-weight: 600;
   color: var(--ink-soft);
+}
+
+/* --- sound / haptics switches (settings) --- */
+.settings-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.settings-toggle input {
+  appearance: none;
+  position: relative;
+  width: 40px;
+  height: 24px;
+  margin: 0;
+  border-radius: 12px;
+  background: var(--hairline);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.settings-toggle input::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--card);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+  transition: transform 0.15s var(--pop);
+}
+
+.settings-toggle input:checked {
+  background: var(--ink);
+}
+
+.settings-toggle input:checked::after {
+  transform: translateX(16px);
+}
+
+.settings-toggle input:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* S3b rules ui */
+
+.picker-quick {
+  display: flex;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.picker-quick-btn {
+  flex: 1;
+  height: 32px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.picker-rules-btn {
+  position: relative;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  border-color: transparent;
+  background: transparent;
+}
+
+.picker-rules-btn.open {
+  border-color: var(--hairline);
+  color: var(--ink);
+}
+
+/* active-rules badge */
+.picker-rules-btn.has-rules {
+  color: var(--ink);
+}
+
+.picker-rules-btn.has-rules::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ink);
+  box-shadow: 0 0 0 1.5px var(--card);
+}
+
+.picker-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 2px 12px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.picker-rules[hidden],
+.picker-rule-line[hidden],
+.picker-rule-stepper[hidden],
+.preset-chips[hidden] {
+  display: none;
+}
+
+.picker-rule-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.picker-rule-line > span:first-child {
+  flex: 1;
+}
+
+.picker-rule-toggle {
+  font-size: 13px;
+}
+
+.picker-rule-stepper {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.picker-rule-stepper .step {
+  width: 30px;
+  height: 30px;
+  font-size: 15px;
+}
+
+.picker-rule-stepper .picker-count {
+  min-width: 22px;
+  color: var(--ink);
+}
+
+.picker-seg {
+  display: flex;
+  border: 1px solid var(--hairline);
+  border-radius: 9px;
+  overflow: hidden;
+}
+
+.picker-seg-btn {
+  height: 30px;
+  padding: 0 9px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  /* no fade: a frame caught mid-transition shows the old segment as selected */
+  transition: none;
+}
+
+.picker-seg-btn.selected,
+.picker-seg-btn.selected:hover:not(:disabled) {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.picker-presets {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 0 4px;
+}
+
+.preset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.preset-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--card);
+}
+
+.preset-load {
+  min-width: 0;
+  height: 30px;
+  padding: 0 4px 0 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  border: none;
+  border-radius: 999px 0 0 999px;
+  background: transparent;
+}
+
+.preset-del {
+  flex: none;
+  width: 26px;
+  height: 30px;
+  padding: 0;
+  font-size: 10px;
+  color: var(--faint);
+  border: none;
+  border-radius: 0 999px 999px 0;
+  background: transparent;
+}
+
+.preset-save {
+  display: flex;
+  gap: 8px;
+}
+
+.preset-name {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--hairline);
+  border-radius: 9px;
+}
+
+.preset-name:focus {
+  outline: none;
+  border-color: var(--ink);
+}
+
+.preset-hint {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.preset-hint:empty {
+  display: none;
+}
+
+/* result toast + history: per-die marks */
+.result-die.dropped {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+
+.result-die.success {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.result-mark {
+  margin-left: 1px;
+  font-size: 0.85em;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.result-successes {
+  font-weight: 600;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+/* S2 input */
+/* the table takes taps, long-presses and drags: no scroll, selection or callout */
+#scene canvas {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* S4 solo tools */
+
+.dock-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 0 14px;
+}
+
+.tools-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tools-pane[hidden] {
+  display: none;
+}
+
+.tools-tabs,
+.tools-seg,
+.tools-row {
+  display: flex;
+  gap: 6px;
+}
+
+.tools-tab,
+.tools-seg-btn {
+  flex: 1;
+  height: 32px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 8px;
+}
+
+.tools-tab.selected,
+.tools-seg-btn.selected {
+  box-shadow: 0 0 0 2px var(--ink);
+  color: var(--ink);
+}
+
+.tools-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tools-hint {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.tools-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: -1px;
+}
+
+.tools-secondary {
+  flex: none;
+  height: 40px;
+  padding: 0 16px;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 999px;
+  color: var(--ink-soft);
+}
+
+/* text results (Life, Yes, but…, Queen of Hearts) are longer than a total */
+.toast-tool .toast-total {
+  font-size: 22px;
+  line-height: 1.15;
+}
+
+.history-total.history-text {
+  font-size: 15px;
+  text-align: right;
+}
+
+/* tools fixes */
+
+/* Dice | Tools switch: the hidden view must not keep its flex display */
+#notation-preview[hidden],
+#picker[hidden],
+.dock-tools[hidden] {
+  display: none;
+}
+
+.dock-view-seg .picker-seg-btn {
+  min-width: 68px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
+.tools-card-row {
+  align-items: center;
+  gap: 10px;
+}
+
+.tools-card-row .tools-hint {
+  flex: 1;
+}
+
+/* rules help */
+.picker-help-btn {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.rules-help {
+  width: min(440px, calc(100vw - 32px));
+  max-height: min(78dvh, 640px);
+  display: none;
+  flex-direction: column;
+  gap: 6px;
+  padding: 20px;
+  border: 1px solid var(--hairline);
+  border-radius: 18px;
+  background: var(--card);
+  color: var(--ink-soft);
+  box-shadow: 0 24px 70px rgba(31, 31, 35, 0.22);
+}
+
+.rules-help[open] {
+  display: flex;
+}
+
+.rules-help::backdrop {
+  background: rgba(31, 31, 35, 0.32);
+}
+
+.rules-help-body {
+  overflow-y: auto;
+  padding-right: 10px;
+  scrollbar-gutter: stable;
+}
+
+.rules-help h3 {
+  margin: 14px 0 2px;
+  font-family: var(--display);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.rules-help-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rules-help-list li {
+  display: grid;
+  grid-template-columns: 68px 1fr;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.rules-help-list li:last-child {
+  border-bottom: none;
+}
+
+.rules-help-list code {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.rules-help-list strong {
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.rules-help-list p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.rules-help-list .rules-help-where {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* card oracle */
+.oracle-row {
+  align-items: center;
+  gap: 10px;
+}
+
+.oracle-row .settings-toggle {
+  flex: 1;
+}
+
+.oracle-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.oracle-options[hidden] {
+  display: none;
+}
+
+.oracle-seg .picker-seg-btn {
+  flex: 1 1 auto;
+  padding: 0 6px;
+  white-space: nowrap;
+}
+
+.oracle-switches {
+  gap: 20px;
+}
+
+.oracle-switches .settings-toggle {
+  flex: 1;
+  font-size: 13px;
+}
+
+.toast-lines[hidden],
+.toast-total[hidden] {
+  display: none;
+}
+
+.toast-oracle .toast-body {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.toast-oracle .toast-meta {
+  border-left: none;
+  padding-left: 0;
+}
+
+.toast-oracle {
+  align-items: flex-start;
+}
+
+.toast-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--ink-soft);
+}
+
+.toast-line-big {
+  font-family: var(--display);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--ink);
+}
+
+.toast-line-label {
+  color: var(--muted);
+}
+
+/* long one-line summaries (card oracle) wrap instead of widening the history row */
+.history-entry-right:has(.history-text) {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.history-entry:has(.history-text) .history-entry-info {
+  flex: 0 0 40%;
 }
