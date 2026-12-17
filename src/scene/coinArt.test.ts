@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boxBlur, normalMapFromHeight, surfaceMaps } from './coinArt';
+import { boxBlur, normalMapFromHeight, photoHeight, surfaceMaps } from './coinArt';
 
 const decode = (map: Uint8ClampedArray, size: number, x: number, y: number): number[] => {
   const o = (y * size + x) * 4;
@@ -60,5 +60,23 @@ describe('surfaceMaps', () => {
     const { albedo, roughness } = surfaceMaps(h, blurred);
     expect(albedo[0]!).toBeGreaterThan(albedo[4]!);
     expect(roughness[0]!).toBeLessThan(roughness[4]!);
+  });
+});
+
+describe('photoHeight', () => {
+  it('maps bright to high inside the circle and flattens the corners', () => {
+    const size = 32;
+    const rgba = new Uint8ClampedArray(size * size * 4);
+    for (let i = 0; i < size * size; i++) {
+      const v = (i % size) * 8; // brighter to the right
+      rgba.fill(v, i * 4, i * 4 + 3);
+      rgba[i * 4 + 3] = 255;
+    }
+    const h = photoHeight(rgba, size);
+    const row = 16 * size;
+    expect(h[row + 28]!).toBeGreaterThan(h[row + 4]!);
+    expect(Math.min(...h)).toBeGreaterThanOrEqual(0.2199);
+    expect(Math.max(...h)).toBeLessThanOrEqual(0.9501);
+    expect(h[0]).toBeCloseTo(0.6, 5); // corner, outside the coin
   });
 });

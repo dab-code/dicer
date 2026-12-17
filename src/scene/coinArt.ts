@@ -1081,19 +1081,106 @@ export function paintCoinHeight(face: CoinFaceArt, size: number): Float32Array {
   return h;
 }
 
-/** Full map set of one face: height, normal, albedo and roughness. */
-export function buildCoinFace(face: CoinFaceArt, size = COIN_ART_SIZE): CoinFaceMaps {
+interface MapOptions {
+  /** Normal-map slope gain at 1024 px. */
+  strength: number;
+  /** Blur radius at 1024 px that rounds the forms. */
+  smooth: number;
+  /** Weight of the cavity (curvature) term in the albedo, 0-1. */
+  cavity: number;
+  /** Seed of a hand-cast surface noise in the normals, or null for none. */
+  noiseSeed: number | null;
+}
+
+/** Maps from a raw height map; patina and polish follow the clean height. */
+function mapsFromHeight(raw: Float32Array, size: number, o: MapOptions): CoinFaceMaps {
   const k = size / 1024;
-  // soften the 8-bit steps and the canvas edges into rounded forms
-  const clean = boxBlur(paintCoinHeight(face, size), size, Math.max(1, Math.round(2 * k)), 2);
-  // patina and polish follow the clean forms, so the noise does not mottle the colour
+  const clean = boxBlur(raw, size, Math.max(1, Math.round(o.smooth * k)), 2);
   const blurred = boxBlur(clean, size, Math.max(2, Math.round(12 * k)), 2);
+  if (o.cavity < 1) for (let i = 0; i < blurred.length; i++) blurred[i] = clean[i]! + (blurred[i]! - clean[i]!) * o.cavity;
   const { albedo, roughness } = surfaceMaps(clean, blurred);
-  // struck, hand-cast surface in the normals: broad dents and fine grain
   const height = Float32Array.from(clean);
-  const rand = seededRandom(face === 'death' ? 101 : 202);
-  addValueNoise(height, size, 26 * k, 0.011, rand);
-  addValueNoise(height, size, 7 * k, 0.005, rand);
-  const normal = normalMapFromHeight(height, size, NORMAL_STRENGTH * k);
+  if (o.noiseSeed !== null) {
+    const rand = seededRandom(o.noiseSeed);
+    addValueNoise(height, size, 26 * k, 0.011, rand);
+    addValueNoise(height, size, 7 * k, 0.005, rand);
+  }
+  const normal = normalMapFromHeight(height, size, o.strength * k);
   return { size, height, normal, albedo, roughness };
+}
+
+/** Full map set of one code-drawn face: height, normal, albedo and roughness. */
+export function buildCoinFace(face: CoinFaceArt, size = COIN_ART_SIZE): CoinFaceMaps {
+  return mapsFromHeight(paintCoinHeight(face, size), size, {
+    strength: NORMAL_STRENGTH,
+    smooth: 2,
+    cavity: 1,
+    noiseSeed: face === 'death' ? 101 : 202,
+  });
+}
+
+// --- photo faces (private, local-only builds) ------------------------------------
+
+/** Height level of everything outside the coin circle (never shown). */
+const PHOTO_OUTSIDE = 0.6;
+// Photo relief is noisier than painted relief: more blur, a lower normal
+// strength, and half the cavity term (the photo already has its shading).
+const PHOTO_MAPS: MapOptions = { strength: 45, smooth: 3, cavity: 0.5, noiseSeed: null };
+
+/**
+ * Height from a square coin photo (RGBA): luminance, as on an antique-silver
+ * coin bright = high and dark = recess. Levels are stretched between the 2nd
+ * and 98th percentile inside the coin circle; outside it is a flat level.
+ */
+export function photoHeight(rgba: Uint8ClampedArray, size: number): Float32Array {
+  const n = size * size;
+  const lum = new Float32Array(n);
+  const inside = new Uint8Array(n);
+  const hist = new Uint32Array(256);
+  const c = (size - 1) / 2;
+  const r2 = (size / 2) ** 2 * 0.98;
+  let count = 0;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = y * size + x;
+      const l = 0.299 * rgba[i * 4]! + 0.587 * rgba[i * 4 + 1]! + 0.114 * rgba[i * 4 + 2]!;
+      lum[i] = l;
+      if ((x - c) ** 2 + (y - c) ** 2 <= r2) {
+        inside[i] = 1;
+        hist[Math.min(255, Math.round(l))]!++;
+        count++;
+      }
+    }
+  }
+  const level = (q: number): number => {
+    let acc = 0;
+    for (let v = 0; v < 256; v++) {
+      acc += hist[v]!;
+      if (acc >= q * count) return v;
+    }
+    return 255;
+  };
+  const lo = level(0.02);
+  const hi = Math.max(lo + 1, level(0.98));
+  const h = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    if (!inside[i]) {
+      h[i] = PHOTO_OUTSIDE;
+      continue;
+    }
+    const t = Math.min(1, Math.max(0, (lum[i]! - lo) / (hi - lo)));
+    h[i] = 0.22 + 0.73 * t; // the same range as the painted faces
+  }
+  return h;
+}
+
+/** Full map set of one face from a square, centred coin photo. */
+export function buildPhotoFace(image: CanvasImageSource, size = COIN_ART_SIZE): CoinFaceMaps {
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  ctx.drawImage(image, 0, 0, size, size);
+  const raw = photoHeight(ctx.getImageData(0, 0, size, size).data, size);
+  return mapsFromHeight(raw, size, PHOTO_MAPS);
 }

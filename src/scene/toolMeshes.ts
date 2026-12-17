@@ -5,13 +5,23 @@ import * as THREE from 'three';
 import type { Card } from '../core/deck';
 import { getDiceEnvironment } from '../dice/textures';
 import {
+  cardFontLoaded,
   CORNER_FRACTION,
   drawCardBack,
   drawCardFace,
+  loadCardFont,
   TEXTURE_H,
   TEXTURE_W,
 } from './cardArt';
-import { buildCoinFace, METAL_EDGE, reededEdgeNormal, type CoinFaceArt } from './coinArt';
+import {
+  buildCoinFace,
+  buildPhotoFace,
+  METAL_EDGE,
+  reededEdgeNormal,
+  type CoinFaceArt,
+  type CoinFaceMaps,
+} from './coinArt';
+import { loadCoinPhotos, type CoinPhotos } from './coinPhoto';
 
 // about 3x a d6 across, so the relief reads on a phone
 export const COIN_RADIUS = 1.9;
@@ -67,6 +77,29 @@ const COIN_NORMAL_SCALE = 1;
 
 /** Face and edge materials, built once (about 0.1 s) and shared by every coin. */
 let coinMaterials: THREE.MeshStandardMaterial[] | null = null;
+let coinPhotos: CoinPhotos | null = null;
+const liveCoins = new Set<THREE.Mesh>();
+// Private builds: decode the coin photos early. Until they are ready (or when
+// the build has none) the coin uses the code-drawn faces; a coin that is on the
+// table when they arrive switches to them.
+void loadCoinPhotos().then((photos) => {
+  if (!photos) return;
+  coinPhotos = photos;
+  if (!coinMaterials) return;
+  const old = coinMaterials;
+  coinMaterials = null;
+  const materials = ensureCoinMaterials();
+  for (const mesh of liveCoins) mesh.material = materials;
+  disposeMaterials(old);
+});
+
+function ensureCoinMaterials(): THREE.MeshStandardMaterial[] {
+  const face = (art: CoinFaceArt): CoinFaceMaps =>
+    coinPhotos ? buildPhotoFace(coinPhotos[art]) : buildCoinFace(art);
+  // CylinderGeometry groups: side, top cap, bottom cap
+  coinMaterials ??= [coinEdgeMaterial(), coinFaceMaterial(face('life')), coinFaceMaterial(face('death'))];
+  return coinMaterials;
+}
 
 function dataTexture(
   data: Uint8ClampedArray,
@@ -84,8 +117,7 @@ function dataTexture(
   return texture;
 }
 
-function coinFaceMaterial(face: CoinFaceArt): THREE.MeshStandardMaterial {
-  const maps = buildCoinFace(face);
+function coinFaceMaterial(maps: CoinFaceMaps): THREE.MeshStandardMaterial {
   const s = maps.size;
   return new THREE.MeshStandardMaterial({
     map: dataTexture(maps.albedo, s, s, true),
@@ -116,22 +148,31 @@ function coinEdgeMaterial(): THREE.MeshStandardMaterial {
 
 /** Silver coin: Life on the local +Y cap (heads), Death on −Y (tails). */
 export function createCoinMesh(): THREE.Mesh {
-  // CylinderGeometry groups: side, top cap, bottom cap
-  coinMaterials ??= [coinEdgeMaterial(), coinFaceMaterial('life'), coinFaceMaterial('death')];
   const geometry = new THREE.CylinderGeometry(
     COIN_RADIUS,
     COIN_RADIUS,
     COIN_HALF_HEIGHT * 2,
     64,
   );
-  const mesh = new THREE.Mesh(geometry, coinMaterials);
+  const mesh = new THREE.Mesh(geometry, ensureCoinMaterials());
   mesh.castShadow = true;
   mesh.receiveShadow = true;
+  liveCoins.add(mesh);
   return mesh;
+}
+
+function disposeMaterials(materials: THREE.MeshStandardMaterial[]): void {
+  for (const m of materials) {
+    m.map?.dispose();
+    m.normalMap?.dispose();
+    m.roughnessMap?.dispose();
+    m.dispose();
+  }
 }
 
 /** Remove a coin and free its geometry; the shared coin materials stay. */
 export function disposeCoinMesh(mesh: THREE.Mesh, scene: THREE.Scene): void {
+  liveCoins.delete(mesh);
   scene.remove(mesh);
   mesh.geometry.dispose();
 }
@@ -268,15 +309,21 @@ function cardMesh(thickness: number, materials: THREE.Material[]): THREE.Mesh {
  * show the face upright (canvas top toward −Z).
  */
 export function createCardMesh(card: Card): THREE.Mesh {
-  return cardMesh(CARD_T, [
-    plain(CARD_EDGE),
-    textured(cardBackTexture(), 0.55),
-    textured(artTexture((ctx) => drawCardFace(ctx, card)), 0.5),
-  ]);
+  const face = artTexture((ctx) => drawCardFace(ctx, card));
+  if (!cardFontLoaded()) {
+    // drawn with the fallback serif: paint again once the index font is there
+    void loadCardFont().then((ok) => {
+      if (!ok) return;
+      drawCardFace((face.image as HTMLCanvasElement).getContext('2d')!, card);
+      face.needsUpdate = true;
+    });
+  }
+  return cardMesh(CARD_T, [plain(CARD_EDGE), textured(cardBackTexture(), 0.55), textured(face, 0.5)]);
 }
 
 /** Deck block of unit height with the card back on top; set the height with setStackHeight. */
 export function createDeckMesh(): THREE.Mesh {
+  void loadCardFont(); // start early: the first drawn card then has the index font
   return cardMesh(1, [
     textured(stackSideTexture(), 0.8),
     textured(cardBackTexture(), 0.55),

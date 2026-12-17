@@ -10,3 +10,6 @@ keystore.properties
 
 # Android Studio IDE files
 android/.idea/
+
+# Private, local-only art (third-party reference photos); never commit
+private-assets/

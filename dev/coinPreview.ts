@@ -1,6 +1,12 @@
 // Dev-only coin art review: shows the maps the app builds, as 2D canvases,
 // plus a simple lit preview (light from the top left) without WebGL.
-import { buildCoinFace, type CoinFaceArt, type CoinFaceMaps } from '../src/scene/coinArt';
+import {
+  buildCoinFace,
+  buildPhotoFace,
+  type CoinFaceArt,
+  type CoinFaceMaps,
+} from '../src/scene/coinArt';
+import { loadCoinPhotos } from '../src/scene/coinPhoto';
 
 function canvasOf(data: Uint8ClampedArray, size: number, small = false): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
@@ -51,9 +57,11 @@ function figure(label: string, canvas: HTMLCanvasElement): HTMLElement {
 
 const faces = document.getElementById('faces')!;
 const times: string[] = [];
+// the same choice as the app: private photos when this build has them
+const photos = await loadCoinPhotos();
 for (const face of ['death', 'life'] as CoinFaceArt[]) {
   const t0 = performance.now();
-  const maps = buildCoinFace(face);
+  const maps = photos ? buildPhotoFace(photos[face]) : buildCoinFace(face);
   times.push(`${face}: ${(performance.now() - t0).toFixed(0)} ms`);
   const s = maps.size;
   const lit = litImage(maps);
@@ -71,4 +79,4 @@ for (const face of ['death', 'life'] as CoinFaceArt[]) {
   );
   faces.append(title, row);
 }
-document.getElementById('timing')!.textContent = `Map build time: ${times.join(', ')}`;
+document.getElementById('timing')!.textContent = `Source: ${photos ? 'photo (private)' : 'code'}. Map build time: ${times.join(', ')}`;
