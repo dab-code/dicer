@@ -84,7 +84,7 @@ gestures verified manually (`?debug` overlay prints each die's read value) and o
 - Rules: kh/kl, explode (max 10 extra dice per term), reroll 1s, success pool and
   adv/dis give the totals the rules module specifies; presets survive reload.
 - d20 on 20 glows gold, on 1 red. Impact sound and haptics follow hit strength.
-- Coin: Angel/Death read from physics; an edge landing is nudged or relaunched.
+- Coin: Life/Death read from physics; an edge landing is nudged or relaunched.
   Deck: 52 cards, drawn cards stay on a discard pile until reshuffle. 1d6 oracle and
   2d6 oracle (with likelihood) answer from thrown dice.
 - 20 thrown dice all settle within 8 s, in bounds; cocked dice are auto-nudged/rerolled.

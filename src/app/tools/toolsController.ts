@@ -298,7 +298,7 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
       return;
     }
     setBusy(false);
-    emit(toolResult('coin', 'Coin', face === 'heads' ? 'Angel' : 'Death')); // heads = Angel side
+    emit(toolResult('coin', 'Coin', face === 'heads' ? 'Life' : 'Death')); // heads = Life side
   }
 
   // --- oracle dice ---

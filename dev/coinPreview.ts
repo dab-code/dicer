@@ -51,14 +51,14 @@ function figure(label: string, canvas: HTMLCanvasElement): HTMLElement {
 
 const faces = document.getElementById('faces')!;
 const times: string[] = [];
-for (const face of ['death', 'angel'] as CoinFaceArt[]) {
+for (const face of ['death', 'life'] as CoinFaceArt[]) {
   const t0 = performance.now();
   const maps = buildCoinFace(face);
   times.push(`${face}: ${(performance.now() - t0).toFixed(0)} ms`);
   const s = maps.size;
   const lit = litImage(maps);
   const title = document.createElement('h2');
-  title.textContent = `${face === 'death' ? 'Death (tails, local -Y)' : 'Angel (heads, local +Y)'}, ${s} px`;
+  title.textContent = `${face === 'death' ? 'Death (tails, local -Y)' : 'Life (heads, local +Y)'}, ${s} px`;
   const row = document.createElement('div');
   row.className = 'row';
   row.append(

@@ -44,7 +44,7 @@ const textured = (map: THREE.Texture, roughness = 0.6, metalness = 0): THREE.Mes
   new THREE.MeshStandardMaterial({ map, roughness, metalness });
 
 // --- coin --------------------------------------------------------------------
-// Sculpted relief faces from coinArt: Angel (heads, local +Y) and Death
+// Sculpted relief faces from coinArt: Life (heads, local +Y) and Death
 // (tails, local −Y). Each face material has an albedo, a normal and a
 // roughness map, and reflects the generated room environment.
 //
@@ -114,10 +114,10 @@ function coinEdgeMaterial(): THREE.MeshStandardMaterial {
   });
 }
 
-/** Silver coin: Angel on the local +Y cap (heads), Death on −Y (tails). */
+/** Silver coin: Life on the local +Y cap (heads), Death on −Y (tails). */
 export function createCoinMesh(): THREE.Mesh {
   // CylinderGeometry groups: side, top cap, bottom cap
-  coinMaterials ??= [coinEdgeMaterial(), coinFaceMaterial('angel'), coinFaceMaterial('death')];
+  coinMaterials ??= [coinEdgeMaterial(), coinFaceMaterial('life'), coinFaceMaterial('death')];
   const geometry = new THREE.CylinderGeometry(
     COIN_RADIUS,
     COIN_RADIUS,

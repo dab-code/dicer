@@ -1254,7 +1254,7 @@ button:disabled {
   color: var(--ink-soft);
 }
 
-/* text results (Angel, Yes, but…, Queen of Hearts) are longer than a total */
+/* text results (Life, Yes, but…, Queen of Hearts) are longer than a total */
 .toast-tool .toast-total {
   font-size: 22px;
   line-height: 1.15;

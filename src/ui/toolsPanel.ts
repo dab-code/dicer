@@ -75,7 +75,7 @@ export function createToolsPanel(container: HTMLElement, handlers: ToolsPanelHan
 
   // coin
   const coinPane = el('div', 'tools-pane');
-  coinPane.append(el('p', 'tools-hint', 'Flip a coin: Angel or Death. Tap the coin to flip it again.'));
+  coinPane.append(el('p', 'tools-hint', 'Flip a coin: Life or Death. Tap the coin to flip it again.'));
   panes.set('coin', coinPane);
 
   // card
