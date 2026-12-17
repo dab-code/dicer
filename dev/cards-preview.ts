@@ -1,5 +1,5 @@
 // Dev-only preview of the card art: not part of the production build.
-import { RANKS, SUITS, cardName, type Card, type Rank } from '../src/core/deck';
+import { RANKS, SUITS, cardName, type Card } from '../src/core/deck';
 import { drawCardBack, drawCardFace, TEXTURE_H, TEXTURE_W } from '../src/scene/cardArt';
 
 const root = document.getElementById('cards')!;
@@ -16,20 +16,21 @@ function tile(row: HTMLElement, label: string, paint: (ctx: CanvasRenderingConte
   row.append(figure);
 }
 
-function section(title: string, cards: Card[], back = false): void {
+function section(title: string): HTMLElement {
   const heading = document.createElement('h2');
   heading.textContent = title;
   const row = document.createElement('div');
   row.className = 'row';
   root.append(heading, row);
-  if (back) tile(row, 'Back', drawCardBack);
-  for (const card of cards) tile(row, cardName(card), (ctx) => drawCardFace(ctx, card));
+  return row;
 }
 
-const ranks = (list: readonly Rank[], suit: Card['suit']): Card[] => list.map((rank) => ({ rank, suit }));
-
-section('Back', [], true);
-section('Aces', SUITS.map((suit) => ({ rank: 'A' as const, suit })));
-section('Spades A–K', ranks(RANKS, 'S'));
-section('Hearts K, Q, J', ranks(['K', 'Q', 'J'], 'H'));
-section('Diamonds 2–10', ranks(RANKS.slice(1, 10), 'D'));
+tile(section('Back'), 'Back', drawCardBack);
+const SUIT_TITLE = { S: 'Spades', H: 'Hearts', D: 'Diamonds', C: 'Clubs' } as const;
+for (const suit of SUITS) {
+  const row = section(SUIT_TITLE[suit]);
+  for (const rank of RANKS) {
+    const card: Card = { rank, suit };
+    tile(row, cardName(card), (ctx) => drawCardFace(ctx, card));
+  }
+}
