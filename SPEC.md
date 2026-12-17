@@ -6,7 +6,8 @@ app. Select any combination of d4/d6/d8/d10/d12/d20/d100 plus a flat modifier, t
 with real physics on a 3D table, and read each die's result from its settled orientation.
 Per-term rules (keep highest/lowest, exploding, reroll 1s, success pools), advantage/
 disadvantage and saved presets are supported. A Tools mode adds a coin, a card deck and
-yes/no oracles. Success: the reported value always matches the visible top face, rolls
+yes/no oracles. An optional card oracle reads drawn cards (answer, domain, intensity,
+prompt, jokers, doom clock, spreads). Success: the reported value always matches the visible top face, rolls
 feel natural, and a 20-die roll runs at ~60 fps on a mid-range phone.
 
 ## Tech Stack
@@ -23,7 +24,8 @@ Android: npm run android:sync | android:run | android:open
 
 ## Project Structure
 src/core    → pure domain logic: types, notation, history, random; rules (keep/explode/
-              reroll 1s/success/adv-dis), presets, deck (shuffle, discard), oracle, coin read
+              reroll 1s/success/adv-dis), presets, deck (shuffle, discard, jokers), oracle,
+              cardOracle (card readings, prompts, doom clock, spreads), coin read
 src/dice    → geometry data, face reader (pure), render geometry, textures (colorways,
               finishes plastic/metal/resin/stone), factory
 src/physics → Rapier world, throw mechanics, settle detection, impact strength (pure)
@@ -40,6 +42,15 @@ Tests co-located as *.test.ts next to the module they cover.
 - Tap a settled die: reroll it. Long-press a settled die: lock it (amber ring).
   A roll of the same request throws only unlocked dice.
 - Tap the deck: draw a card. Tap the settled coin: flip again.
+- Card oracle (Card tab, "Oracle" switch, off by default; off = plain card draw):
+  answer by Colour (red Yes) or High / Low (7-K Yes); J/Q/K add "and…", an Ace "but…".
+  The result shows the card, the answer, the suit domain, the intensity band and an
+  optional prompt (13 rank events x 4 suit focuses). Jokers option: 54 cards; a drawn
+  joker shuffles the discard pile back into the deck; switching it reshuffles the deck.
+  Doom clock: Kings (and jokers) left in the deck; the last King adds a doom line.
+  Spreads: Single, Line of 3 (Past/Present/Future), Action + Subject. A spread deals
+  one card at a time to a row of smaller cards; the next draw moves them to the pile.
+  Settings persist in localStorage.
 - Dice | Tools switch in the dock sheet; the main button follows the mode and the tab.
 - Settings: sound, haptics, shake. Haptics only on native (Capacitor).
 
@@ -61,7 +72,10 @@ value multisets, opposite-face sums, unit outward normals), faceReader randomize
 round-trips (rotate face i up → expect value i, all faces, all 7 specs), notation/total
 math incl. d100 edge cases, settle state machine on synthetic velocity streams, history
 store, UV bounds. Also: rules (order of reroll/explode/keep/success, normalization),
-presets (limits, parse of bad data), deck (shuffle, draw, discard, reset), oracle tables,
+presets (limits, parse of bad data), deck (shuffle, draw, discard, reset, jokers,
+discard reshuffle, 52/54 validation), oracle tables, card oracle (every rank and suit
+for both answer methods, modifiers, intensity, 52 distinct prompts, doom clock, spread
+text, settings validation),
 coin read (heads/tails/edge), shake and flick detectors, impact strength, throw mechanics.
 Not unit-tested: rendering, sound, haptics, tools controller. Physics feel, sound and
 gestures verified manually (`?debug` overlay prints each die's read value) and on device.
@@ -85,7 +99,8 @@ gestures verified manually (`?debug` overlay prints each die's read value) and o
   adv/dis give the totals the rules module specifies; presets survive reload.
 - d20 on 20 glows gold, on 1 red. Impact sound and haptics follow hit strength.
 - Coin: Life/Death read from physics; an edge landing is nudged or relaunched.
-  Deck: 52 cards, drawn cards stay on a discard pile until reshuffle. 1d6 oracle and
+  Deck: 52 cards (54 with the card oracle's jokers), drawn cards stay on a discard pile
+  until reshuffle. 1d6 oracle and
   2d6 oracle (with likelihood) answer from thrown dice.
 - 20 thrown dice all settle within 8 s, in bounds; cocked dice are auto-nudged/rerolled.
 - Usable at 360 px width; ~60 fps with 20 dice on mid-range mobile.

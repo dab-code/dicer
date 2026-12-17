@@ -5,7 +5,7 @@
 // drawCardFace and drawCardBack scale it to the canvas size. No three.js here:
 // the dev preview page (dev/cards-preview.html) calls these functions too.
 import '@fontsource/unifrakturcook/latin-700.css';
-import type { Card, Rank, Suit } from '../core/deck';
+import { isJoker, type Card, type PlayingCard, type Rank, type Suit } from '../core/deck';
 
 /** Canvas size of one card texture: sharp at about 40 % of a phone screen width. */
 export const TEXTURE_W = 640;
@@ -190,7 +190,7 @@ export function drawSuit(
 // --- number cards and aces ----------------------------------------------------
 
 /** Rank over a tiny suit, centred on x = `x`. */
-function drawIndex(ctx: Ctx, card: Card, x: number, y: number): void {
+function drawIndex(ctx: Ctx, card: PlayingCard, x: number, y: number): void {
   ctx.save();
   ctx.fillStyle = suitTone(card.suit)[1];
   ctx.font = RANK_FONT;
@@ -462,6 +462,15 @@ export function drawCardFace(ctx: Ctx, card: Card): void {
   ctx.scale(ctx.canvas.width / W, ctx.canvas.height / H);
   ctx.fillStyle = WHITE;
   ctx.fillRect(0, 0, W, H);
+  if (isJoker(card)) {
+    // placeholder: JOKER1.svg / JOKER2.svg replace it
+    ctx.fillStyle = INK;
+    ctx.font = RANK_FONT;
+    ctx.textAlign = 'center';
+    ctx.fillText('JOKER', W / 2, H / 2);
+    ctx.restore();
+    return;
+  }
   if (card.rank === 'A') drawSuit(ctx, card.suit, 50, 70, 40);
   else if (isCourt(card.rank)) drawCourt(ctx, card.rank, card.suit);
   else drawPips(ctx, card.suit, Number(card.rank));

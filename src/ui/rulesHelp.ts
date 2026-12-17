@@ -83,6 +83,32 @@ const TABLE_ITEMS: HelpItem[] = [
   { symbol: 'shake', name: 'Shake the phone', text: 'Rolls. Turn it off in Settings.' },
 ];
 
+const CARD_ANSWER_ITEMS: HelpItem[] = [
+  { symbol: 'Colour', name: 'Answer by colour', text: 'Red cards (hearts, diamonds) say Yes. Black cards (clubs, spades) say No.' },
+  { symbol: 'High', name: 'Answer by high / low', text: 'Ranks 7 to King say Yes. Ace to 6 say No.' },
+  { symbol: 'J Q K', name: 'Face cards', text: 'A Jack, Queen or King adds "and…". The answer goes further.' },
+  { symbol: 'A', name: 'Ace', text: 'An Ace adds "but…". It is a reversal. In high / low the Ace is low.' },
+];
+
+const CARD_READING_ITEMS: HelpItem[] = [
+  { symbol: '♥', name: 'Hearts', text: 'Social, emotions, relationships, allies, rest, morale.' },
+  { symbol: '♦', name: 'Diamonds', text: 'Wealth, resources, items, discoveries, bargains.' },
+  { symbol: '♣', name: 'Clubs', text: 'Action, labour, physical hazards, conflict, obstacles.' },
+  { symbol: '♠', name: 'Spades', text: 'Danger, secrets, decay, enemies, death, bad luck.' },
+  { symbol: '2–10', name: 'Intensity', text: '2–4 Minor, 5–7 Moderate, 8–10 Major. A higher rank gives a bigger scale.' },
+  { symbol: 'J Q K A', name: 'Big moments', text: 'Jack, Queen and King are story beats. An Ace is a turning point.' },
+  { symbol: 'Prompt', name: 'Prompt', text: 'The rank gives an event. The suit gives its focus. Use it as an idea.' },
+];
+
+const CARD_DECK_ITEMS: HelpItem[] = [
+  { symbol: 'Joker', name: 'Jokers', text: 'With Jokers on, the deck has 54 cards. A joker is a sudden twist.' },
+  { symbol: '↻', name: 'Joker reshuffle', text: 'A joker shuffles the discard pile, with the joker, back into the deck.' },
+  { symbol: 'K 3/4', name: 'Doom clock', text: 'Kings left counts the Kings in the deck. The last King out is a doom signal.' },
+  { symbol: '3', name: 'Line of 3', text: 'Draws three cards: Past, Present, Future.' },
+  { symbol: '2', name: 'Action + Subject', text: 'Draws two cards: what happens, then who or what is in it.' },
+  { symbol: 'next', name: 'After a spread', text: 'The next draw moves the spread cards onto the discard pile.' },
+];
+
 function section(heading: string, items: HelpItem[]): HTMLElement {
   const sec = document.createElement('section');
   const h = document.createElement('h3');
@@ -112,17 +138,20 @@ function section(heading: string, items: HelpItem[]): HTMLElement {
   return sec;
 }
 
-/** Help dialog: what the dice rules do and where to switch them on. */
-export function createRulesHelp(container: HTMLElement): RulesHelp {
+/**
+ * Help dialog. 'dice': what the dice rules do and where to switch them on.
+ * 'cardOracle': how the card oracle reads a card.
+ */
+export function createRulesHelp(container: HTMLElement, kind: 'dice' | 'cardOracle' = 'dice'): RulesHelp {
   const dialog = document.createElement('dialog');
   dialog.className = 'rules-help';
-  dialog.setAttribute('aria-labelledby', 'rules-help-title');
+  dialog.setAttribute('aria-labelledby', `${kind}-help-title`);
 
   const header = document.createElement('div');
   header.className = 'history-modal-header';
   const title = document.createElement('h2');
-  title.id = 'rules-help-title';
-  title.textContent = 'Dice rules';
+  title.id = `${kind}-help-title`;
+  title.textContent = kind === 'dice' ? 'Dice rules' : 'Card oracle';
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
   closeBtn.className = 'history-modal-close';
@@ -132,11 +161,19 @@ export function createRulesHelp(container: HTMLElement): RulesHelp {
 
   const body = document.createElement('div');
   body.className = 'rules-help-body';
-  body.append(
-    section('Rules', RULE_ITEMS),
-    section('Marks in the result', MARK_ITEMS),
-    section('On the table', TABLE_ITEMS),
-  );
+  if (kind === 'dice') {
+    body.append(
+      section('Rules', RULE_ITEMS),
+      section('Marks in the result', MARK_ITEMS),
+      section('On the table', TABLE_ITEMS),
+    );
+  } else {
+    body.append(
+      section('Answer', CARD_ANSWER_ITEMS),
+      section('Reading', CARD_READING_ITEMS),
+      section('Deck and spreads', CARD_DECK_ITEMS),
+    );
+  }
 
   dialog.append(header, body);
   container.appendChild(dialog);

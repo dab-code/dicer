@@ -281,7 +281,7 @@ async function main(): Promise<void> {
       needsRender = true;
     },
     onChange() {
-      toolsPanel.update({ cardsLeft: tools.cardsLeft() });
+      toolsPanel.update({ cards: tools.deckCards() });
       updateControls();
     },
   });
@@ -295,8 +295,13 @@ async function main(): Promise<void> {
       tools.reshuffle();
       needsRender = true;
     },
+    oracle: tools.oracleSettings(),
+    onOracle(next) {
+      tools.setOracleSettings(next);
+      needsRender = true;
+    },
   });
-  toolsPanel.update({ cardsLeft: tools.cardsLeft() });
+  toolsPanel.update({ cards: tools.deckCards() });
 
   /** Show the deck and pile unless dice are on the table or an action is running. */
   function showDeckIfFree(): void {

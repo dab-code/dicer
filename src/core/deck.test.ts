@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  cardCode,
   cardName,
   cardsLeft,
   createDeck,
   cryptoRng,
   drawCard,
+  hasJokers,
+  isJoker,
   loadDeck,
   newDeck,
+  reshuffleDiscard,
   saveDeck,
   shuffle,
   type Deck,
@@ -23,7 +27,7 @@ function fakeStorage(): StorageLike & { data: Map<string, string> } {
   };
 }
 
-const key = (c: { rank: string; suit: string }) => c.rank + c.suit;
+const key = cardCode;
 
 describe('createDeck', () => {
   it('has 52 unique cards', () => {
@@ -164,5 +168,52 @@ describe('cardName', () => {
   it('names face and number cards', () => {
     expect(cardName({ rank: 'Q', suit: 'H' })).toBe('Queen of Hearts');
     expect(cardName({ rank: '7', suit: 'C' })).toBe('7 of Clubs');
+  });
+});
+
+describe('jokers', () => {
+  it('createDeck(true) has 54 unique cards with both jokers', () => {
+    const deck = createDeck(true);
+    expect(deck).toHaveLength(54);
+    expect(new Set(deck.map(key)).size).toBe(54);
+    expect(deck.filter(isJoker).map(key)).toEqual(['JOKER1', 'JOKER2']);
+    expect(hasJokers({ cards: deck, drawn: [] })).toBe(true);
+    expect(hasJokers(newDeck())).toBe(false);
+    expect(newDeck(() => 0.5, true).cards).toHaveLength(54);
+  });
+
+  it('names a joker and codes it as its asset name', () => {
+    expect(cardName({ rank: 'JOKER', index: 2 })).toBe('Joker');
+    expect(cardCode({ rank: 'JOKER', index: 1 })).toBe('JOKER1');
+    expect(cardCode({ rank: '10', suit: 'S' })).toBe('10S');
+  });
+
+  it('reshuffleDiscard puts the discard pile back into the draw pile', () => {
+    let deck = newDeck(() => 0.5, true);
+    for (let i = 0; i < 10; i++) deck = drawCard(deck)!.deck;
+    const out = reshuffleDiscard(deck, Math.random);
+    expect(out.drawn).toEqual([]);
+    expect(out.cards.map(key).sort()).toEqual(createDeck(true).map(key).sort());
+    expect(deck.drawn).toHaveLength(10); // no mutation
+  });
+
+  it('round-trips a 54-card deck and still loads a stored 52-card deck', () => {
+    const storage = fakeStorage();
+    const deck = drawCard(newDeck(undefined, true))!.deck;
+    saveDeck(storage, deck);
+    expect(loadDeck(storage)).toEqual(deck);
+    const plain = drawCard(newDeck())!.deck;
+    saveDeck(storage, plain);
+    expect(loadDeck(storage)).toEqual(plain);
+  });
+
+  it('rejects 53 cards, a doubled joker or a bad joker code', () => {
+    const storage = fakeStorage();
+    const codes = createDeck().map(key);
+    for (const extra of [['JOKER1'], ['JOKER1', 'JOKER1'], ['JOKER1', 'JOKER3']]) {
+      storage.data.set('dicer3d.deck', JSON.stringify({ cards: [...codes, ...extra], drawn: [] }));
+      expect(hasJokers(loadDeck(storage))).toBe(false);
+      expect(cardsLeft(loadDeck(storage))).toBe(52);
+    }
   });
 });

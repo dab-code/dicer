@@ -24,7 +24,9 @@ export function createToast(container: HTMLElement): Toast {
   const detail = document.createElement('span');
   detail.className = 'toast-detail';
   meta.append(notation, detail);
-  body.append(total, meta);
+  const lines = document.createElement('div');
+  lines.className = 'toast-lines';
+  body.append(total, lines, meta);
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
   closeBtn.className = 'toast-close';
@@ -46,6 +48,24 @@ export function createToast(container: HTMLElement): Toast {
       const poolOnly = successes !== undefined && rolled.every(isPool);
       total.textContent = result.text ?? String(poolOnly ? successes : result.total);
       el.classList.toggle('toast-tool', result.text !== undefined); // S4 tool result
+      // card oracle: stacked lines in place of the one-line text
+      el.classList.toggle('toast-oracle', result.lines !== undefined);
+      total.hidden = result.lines !== undefined;
+      lines.hidden = result.lines === undefined;
+      lines.replaceChildren(
+        ...(result.lines ?? []).map(({ label, text, big }) => {
+          const line = document.createElement('div');
+          line.className = big ? 'toast-line toast-line-big' : 'toast-line';
+          if (label) {
+            const l = document.createElement('span');
+            l.className = 'toast-line-label';
+            l.textContent = `${label}: `;
+            line.append(l);
+          }
+          line.append(text);
+          return line;
+        }),
+      );
       notation.textContent = result.notation;
 
       detail.replaceChildren();

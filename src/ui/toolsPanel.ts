@@ -1,6 +1,17 @@
 import { ANSWER_DIE_SET, MODIFIER_DIE_SET } from '../app/tools/toolsController';
+import {
+  ANSWER_METHODS,
+  deckHasJokers,
+  SPREAD_IDS,
+  SPREADS,
+  trackerText,
+  type AnswerMethod,
+  type CardOracleSettings,
+} from '../core/cardOracle';
+import type { Card } from '../core/deck';
 import { ANSWER_THRESHOLD, LIKELIHOODS, type Likelihood } from '../core/oracle';
 import { getDiceSet } from '../dice/textures';
+import { createRulesHelp } from './rulesHelp';
 
 export type ToolTab = 'coin' | 'card' | 'oracle' | 'oracle2d6';
 
@@ -8,12 +19,17 @@ export interface ToolsPanelHandlers {
   /** The user selected a tab (the main button follows it). */
   onTab(tab: ToolTab): void;
   onReshuffle(): void;
+  /** Card oracle settings at start. */
+  oracle: CardOracleSettings;
+  /** The user changed a card oracle setting. */
+  onOracle(next: CardOracleSettings): void;
 }
 
 export interface ToolsPanel {
   tab(): ToolTab;
   likelihood(): Likelihood;
-  update(state: { cardsLeft: number }): void;
+  /** `cards`: the draw pile. */
+  update(state: { cards: readonly Card[] }): void;
 }
 
 const TABS: { id: ToolTab; label: string }[] = [
@@ -22,6 +38,8 @@ const TABS: { id: ToolTab; label: string }[] = [
   { id: 'oracle', label: 'Oracle' },
   { id: 'oracle2d6', label: '2d6' },
 ];
+
+const METHOD_LABEL: Record<AnswerMethod, string> = { colour: 'Colour', highLow: 'High / Low' };
 
 const LIKELIHOOD_LABEL: Record<Likelihood, string> = {
   unlikely: 'Unlikely',
@@ -39,6 +57,46 @@ function el<K extends keyof HTMLElementTagNameMap>(
   if (text) node.textContent = text;
   if (node instanceof HTMLButtonElement) node.type = 'button';
   return node;
+}
+
+/** A labelled on/off switch (same look as the settings switches). */
+function toggle(label: string, checked: boolean, onChange: (on: boolean) => void): HTMLLabelElement {
+  const row = el('label', 'settings-toggle');
+  const input = el('input', '');
+  input.type = 'checkbox';
+  input.setAttribute('role', 'switch');
+  input.setAttribute('aria-label', label);
+  input.checked = checked;
+  input.addEventListener('change', () => onChange(input.checked));
+  row.append(el('span', '', label), input);
+  return row;
+}
+
+/** Segmented control: one pressed button. Returns the group and a function to show the value. */
+function segmented<T extends string>(
+  label: string,
+  ids: readonly T[],
+  text: (id: T) => string,
+  onPick: (id: T) => void,
+): { group: HTMLElement; show(id: T): void } {
+  const group = el('div', 'picker-seg oracle-seg');
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', label);
+  const buttons = ids.map((id) => {
+    const button = el('button', 'picker-seg-btn', text(id));
+    button.addEventListener('click', () => onPick(id));
+    group.append(button);
+    return button;
+  });
+  return {
+    group,
+    show(value) {
+      ids.forEach((id, i) => {
+        buttons[i]!.classList.toggle('selected', id === value);
+        buttons[i]!.setAttribute('aria-pressed', String(id === value));
+      });
+    },
+  };
 }
 
 /**
@@ -85,7 +143,50 @@ export function createToolsPanel(container: HTMLElement, handlers: ToolsPanelHan
   reshuffleBtn.addEventListener('click', handlers.onReshuffle);
   const cardRow = el('div', 'tools-row tools-card-row');
   cardRow.append(cardInfo, reshuffleBtn);
-  cardPane.append(cardRow);
+
+  // card oracle: one switch; its options show only when it is on
+  let oracle = handlers.oracle;
+  let deckCards: readonly Card[] = [];
+  const oracleRow = el('div', 'tools-row oracle-row');
+  const helpBtn = el('button', 'picker-help-btn', '?');
+  helpBtn.setAttribute('aria-label', 'Card oracle help');
+  helpBtn.title = 'Card oracle help';
+  const help = createRulesHelp(document.body, 'cardOracle');
+  helpBtn.addEventListener('click', () => help.open());
+  const options = el('div', 'oracle-options');
+  const method = segmented('Answer method', ANSWER_METHODS, (id) => METHOD_LABEL[id], (id) => setOracle({ method: id }));
+  const spread = segmented('Spread', SPREAD_IDS, (id) => SPREADS[id].label, (id) => setOracle({ spread: id }));
+  const switches = el('div', 'tools-row oracle-switches');
+  switches.append(
+    toggle('Prompt', oracle.prompt, (on) => setOracle({ prompt: on })),
+    toggle('Jokers', oracle.jokers, (on) => setOracle({ jokers: on })),
+  );
+  const tracker = el('p', 'tools-hint');
+  options.append(method.group, spread.group, switches, tracker);
+  oracleRow.append(
+    toggle('Oracle', oracle.enabled, (on) => setOracle({ enabled: on })),
+    helpBtn,
+  );
+  cardPane.append(cardRow, oracleRow, options);
+
+  function showCard(): void {
+    const jokers = deckHasJokers(oracle);
+    const total = jokers ? 54 : 52;
+    cardInfo.textContent =
+      deckCards.length === 0
+        ? 'No cards left. Reshuffle to draw again.'
+        : `${deckCards.length} of ${total} cards left. Tap the deck or the button to draw.`;
+    options.hidden = !oracle.enabled;
+    method.show(oracle.method);
+    spread.show(oracle.spread);
+    tracker.textContent = `${trackerText(deckCards, jokers)}. Jokers on or off reshuffles the deck.`;
+  }
+
+  function setOracle(change: Partial<CardOracleSettings>): void {
+    oracle = { ...oracle, ...change };
+    handlers.onOracle(oracle);
+    showCard();
+  }
   panes.set('card', cardPane);
 
   // simple oracle
@@ -129,11 +230,9 @@ export function createToolsPanel(container: HTMLElement, handlers: ToolsPanelHan
   return {
     tab: () => tab,
     likelihood: () => likelihood,
-    update({ cardsLeft }) {
-      cardInfo.textContent =
-        cardsLeft === 0
-          ? 'No cards left. Reshuffle to draw again.'
-          : `${cardsLeft} of 52 cards left. Tap the deck or the button to draw.`;
+    update({ cards }) {
+      deckCards = cards;
+      showCard();
     },
   };
 }

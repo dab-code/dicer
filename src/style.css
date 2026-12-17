@@ -1379,3 +1379,89 @@ button:disabled {
   color: var(--muted);
   font-size: 12px;
 }
+
+/* card oracle */
+.oracle-row {
+  align-items: center;
+  gap: 10px;
+}
+
+.oracle-row .settings-toggle {
+  flex: 1;
+}
+
+.oracle-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.oracle-options[hidden] {
+  display: none;
+}
+
+.oracle-seg .picker-seg-btn {
+  flex: 1 1 auto;
+  padding: 0 6px;
+  white-space: nowrap;
+}
+
+.oracle-switches {
+  gap: 20px;
+}
+
+.oracle-switches .settings-toggle {
+  flex: 1;
+  font-size: 13px;
+}
+
+.toast-lines[hidden],
+.toast-total[hidden] {
+  display: none;
+}
+
+.toast-oracle .toast-body {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.toast-oracle .toast-meta {
+  border-left: none;
+  padding-left: 0;
+}
+
+.toast-oracle {
+  align-items: flex-start;
+}
+
+.toast-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--ink-soft);
+}
+
+.toast-line-big {
+  font-family: var(--display);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--ink);
+}
+
+.toast-line-label {
+  color: var(--muted);
+}
+
+/* long one-line summaries (card oracle) wrap instead of widening the history row */
+.history-entry-right:has(.history-text) {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.history-entry:has(.history-text) .history-entry-info {
+  flex: 0 0 40%;
+}

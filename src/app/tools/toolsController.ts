@@ -5,14 +5,31 @@
 // Cards are the one exception: a shuffled deck (crypto RNG) in localStorage.
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
+import {
+  deckHasJokers,
+  isLastKing,
+  loadOracleSettings,
+  saveOracleSettings,
+  singleText,
+  spreadText,
+  SPREADS,
+  type CardOracleSettings,
+  type OracleDraw,
+  type SpreadId,
+} from '../../core/cardOracle';
 import { readCoin } from '../../core/coin';
 import {
   cardName,
   cardsLeft,
+  cryptoRng,
   drawCard,
+  hasJokers,
+  isJoker,
   loadDeck,
   newDeck,
+  reshuffleDiscard,
   saveDeck,
+  type Card,
   type Deck,
 } from '../../core/deck';
 import type { HistoryStore, StorageLike } from '../../core/history';
@@ -29,7 +46,7 @@ import {
 import { readFace } from '../../dice/faceReader';
 import { createSettleTracker, resetSettleTracker, tickSettle } from '../../physics/settle';
 import { rethrowSingle, throwDice } from '../../physics/throwDice';
-import type { PhysicsWorld } from '../../physics/world';
+import { TABLE, type PhysicsWorld } from '../../physics/world';
 import type { ImpactFeedback } from '../impactFeedback';
 import {
   CARD_H,
@@ -64,6 +81,11 @@ const CARD_STEP = 0.016;
 const DECK_OFFSET = (CARD_W + DECK_GAP) / 2;
 // the card stands on end mid-flip: lift it clear of the table
 const FLIP_LIFT = CARD_H / 2 + 0.4;
+// card oracle spreads: a row of smaller face-up cards beside the deck row
+const SPREAD_SCALE = 0.58;
+const SPREAD_GAP = 0.3;
+const ROW_GAP = 0.15;
+const WALL_MARGIN = 0.1;
 
 const LIKELIHOOD_LABEL: Record<Likelihood, string> = {
   unlikely: 'Unlikely',
@@ -99,12 +121,17 @@ export interface ToolsController {
   /** True if the ray hits the coin and the coin has a result (not in the air). */
   hitCoin(raycaster: THREE.Raycaster): boolean;
   reshuffle(): void;
+  /** Card oracle settings (saved). A change of the deck's jokers reshuffles the deck. */
+  oracleSettings(): CardOracleSettings;
+  setOracleSettings(next: CardOracleSettings): void;
+  /** Cards in the draw pile (for the doom clock). */
+  deckCards(): readonly Card[];
   askOracle(): void;
   askOracle2d6(likelihood: Likelihood): void;
   cardsLeft(): number;
   /** A coin or oracle dice are still in the air. */
   isBusy(): boolean;
-  /** A drawn card is still flipping onto the table. */
+  /** A drawn card is still flipping onto the table, or a spread is still dealing. */
   isFlipping(): boolean;
   /** Remove every tool object from the table. */
   clear(): void;
@@ -136,7 +163,17 @@ interface Flip {
   from: THREE.Vector3;
   to: THREE.Vector3;
   yaw: number;
-  result: RollResult;
+  /** Final card size (spread cards are smaller). */
+  scale: number;
+  card: Card;
+  /** Result of a single draw; null for a spread card (the spread has one result). */
+  result: RollResult | null;
+}
+
+/** A spread that is still dealing. */
+interface Deal {
+  spread: SpreadId;
+  draws: OracleDraw[];
 }
 
 export function createToolsController(deps: ToolsDeps): ToolsController {
@@ -148,13 +185,23 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
   let coin: Coin | null = null;
   let feedbackTargets: DieInstance[] = [];
 
+  let settings = loadOracleSettings(storage);
   let deck: Deck = loadDeck(storage);
+  if (hasJokers(deck) !== deckHasJokers(settings)) {
+    deck = newDeck(cryptoRng, deckHasJokers(settings));
+    saveDeck(storage, deck);
+  }
   let deckMesh: THREE.Mesh | null = null;
   let place: Placement = deckPlacement();
   /** Discard pile: one box for every drawn card but the top one, plus the face-up top card. */
   let pileMesh: THREE.Mesh | null = null;
   let topMesh: THREE.Mesh | null = null;
   let flip: Flip | null = null;
+  /** Face-up spread cards on the table: the last `spread.length` cards of `deck.drawn`. */
+  let spread: THREE.Mesh[] = [];
+  let deal: Deal | null = null;
+  /** The deck row is moved away from the spread row to make room for it (landscape). */
+  let rowShifted = false;
 
   function setBusy(value: boolean): void {
     busy = value;
@@ -202,22 +249,72 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
 
   function finishFlip(): void {
     if (!flip) return;
-    const { mesh, to, yaw, result } = flip;
+    const { mesh, to, yaw, result, card } = flip;
     mesh.position.copy(to);
     mesh.rotation.set(Math.PI, yaw, 0, 'YXZ');
+    mesh.scale.set(flip.scale, 1, flip.scale);
+    flip = null;
+    if (deal) {
+      spread.push(mesh);
+      if (isJoker(card)) jokerReshuffle();
+      if (!isJoker(card) && deal.draws.length < SPREADS[deal.spread].positions.length && cardsLeft(deck) > 0) {
+        dealNext(deal);
+        return;
+      }
+      const done = deal;
+      deal = null;
+      emit(spreadResult(done));
+      return;
+    }
     if (topMesh) disposeToolMesh(topMesh, scene);
     topMesh = mesh;
-    flip = null;
+    if (isJoker(card)) {
+      jokerReshuffle();
+      emit(singleResult({ card, lastKing: false })); // the count after the reshuffle
+      return;
+    }
     updatePile();
-    emit(result);
+    emit(result!);
+  }
+
+  /** A joker: the discard pile goes back into the deck; the table shows a full deck. */
+  function jokerReshuffle(): void {
+    deck = reshuffleDiscard(deck);
+    saveDeck(storage, deck);
+    for (const mesh of [topMesh, ...spread]) if (mesh) disposeToolMesh(mesh, scene);
+    topMesh = null;
+    spread = [];
+    shiftRow(false);
+    updateDeckMesh();
+    updatePile();
+    deps.onChange();
+  }
+
+  function spreadResult(d: Deal): RollResult {
+    const { text, lines } = spreadText(d.draws, d.spread, settings);
+    const notation = `Card oracle · ${SPREADS[d.spread].label} · ${cardsLeft(deck)} left`;
+    return { ...toolResult('card', notation, text), lines };
+  }
+
+  /** Stop a spread that is still dealing (clear, reshuffle): keep what was drawn in history. */
+  function abortDeal(): void {
+    if (!deal) return;
+    if (flip) {
+      disposeToolMesh(flip.mesh, scene);
+      flip = null;
+    }
+    if (deal.draws.length > 0) history.add(spreadResult(deal));
+    deal = null;
   }
 
   function clear(): void {
-    if (flip) {
-      history.add(flip.result); // the card left the deck: keep it in history
-      disposeToolMesh(flip.mesh, scene);
-    }
+    abortDeal();
+    if (flip?.result) history.add(flip.result); // the card left the deck: keep it in history
+    if (flip) disposeToolMesh(flip.mesh, scene);
     flip = null;
+    for (const mesh of spread) disposeToolMesh(mesh, scene);
+    spread = [];
+    rowShifted = false;
     for (const die of dice) disposeDie(die, scene, physics);
     dice = [];
     oracleMode = null;
@@ -366,10 +463,15 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
     deckMesh.position.y = h / 2;
   }
 
+  /** Drawn cards on the discard pile (not in the spread). */
+  function pileCount(): number {
+    return deck.drawn.length - spread.length;
+  }
+
   /** Pile body: the drawn cards under the top card (the top card is `topMesh`). */
   function updatePile(): void {
     if (!pileMesh) return;
-    const h = Math.max(0, deck.drawn.length - 1) * CARD_STEP;
+    const h = Math.max(0, pileCount() - 1) * CARD_STEP;
     pileMesh.visible = h > 0;
     setStackHeight(pileMesh, Math.max(h, 0.001));
     pileMesh.position.y = h / 2;
@@ -417,6 +519,88 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
     return deckMesh;
   }
 
+  /** Move the deck, the pile and its top card away from the spread row, or back. */
+  function shiftRow(on: boolean): void {
+    if (on === rowShifted) return;
+    rowShifted = on;
+    const shift = place.rowShift.clone().multiplyScalar(on ? 1 : -1);
+    for (const mesh of [deckMesh, pileMesh, topMesh]) mesh?.position.add(shift);
+  }
+
+  /** Next draw: the spread cards go onto the discard pile (they are in `drawn` already). */
+  function collapseSpread(): void {
+    if (spread.length === 0) return;
+    for (const mesh of spread) disposeToolMesh(mesh, scene);
+    spread = [];
+    shiftRow(false);
+    if (topMesh) disposeToolMesh(topMesh, scene);
+    const last = deck.drawn[deck.drawn.length - 1]!;
+    const { to, yaw } = landing(deck.drawn.length);
+    topMesh = createCardMesh(last);
+    topMesh.position.copy(to);
+    topMesh.rotation.set(Math.PI, yaw, 0, 'YXZ');
+    scene.add(topMesh);
+    updatePile();
+  }
+
+  /** Take the top card and start its flip from the deck block to its target. */
+  function startFlip(
+    target: () => { to: THREE.Vector3; yaw: number; scale: number },
+    result: (draw: OracleDraw) => RollResult | null,
+  ): void {
+    const drawn = drawCard(deck);
+    if (!drawn) return;
+    const deckBlock = ensureTable(); // from the state before this draw
+    deck = drawn.deck;
+    saveDeck(storage, deck);
+
+    const from = deckBlock.position.clone();
+    from.y = deckHeight(cardsLeft(deck) + 1) + CARD_T / 2;
+    updateDeckMesh();
+
+    const mesh = createCardMesh(drawn.card);
+    mesh.position.copy(from);
+    mesh.rotation.set(0, place.yaw, 0, 'YXZ');
+    scene.add(mesh);
+    const { to, yaw, scale } = target();
+    const draw = { card: drawn.card, lastKing: isLastKing(drawn.card, deck.cards) };
+    flip = { mesh, start: performance.now(), from, to, yaw, scale, card: drawn.card, result: result(draw) };
+    deps.onChange();
+  }
+
+  function dealNext(d: Deal): void {
+    const slot = d.draws.length;
+    const count = SPREADS[d.spread].positions.length;
+    startFlip(
+      () => ({ to: place.spreadSlot(slot, count), yaw: place.yaw, scale: SPREAD_SCALE }),
+      (draw) => {
+        d.draws.push(draw);
+        return null;
+      },
+    );
+  }
+
+  function singleResult(draw: OracleDraw): RollResult {
+    const left = cardsLeft(deck);
+    if (!settings.enabled) return toolResult('card', `Card · ${left} left`, cardName(draw.card));
+    const { text, lines } = singleText(draw, settings);
+    return { ...toolResult('card', `Card oracle · ${left} left`, text), lines };
+  }
+
+  function reshuffle(): void {
+    abortDeal();
+    finishFlip();
+    deck = newDeck(cryptoRng, deckHasJokers(settings)); // all cards back in the deck: no pile
+    saveDeck(storage, deck);
+    for (const mesh of [topMesh, ...spread]) if (mesh) disposeToolMesh(mesh, scene);
+    topMesh = null;
+    spread = [];
+    shiftRow(false);
+    updateDeckMesh();
+    updatePile();
+    deps.onChange();
+  }
+
   return {
     flipCoin() {
       begin();
@@ -441,34 +625,18 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
     },
 
     drawCard() {
-      if (flip) return;
-      const drawn = drawCard(deck);
-      if (!drawn) return;
+      if (flip || deal || cardsLeft(deck) === 0) return;
       if (deckMesh) deps.onStart(); // same tool: keep the deck and the pile
       else begin();
-      const deckBlock = ensureTable(); // from the state before this draw
-      deck = drawn.deck;
-      saveDeck(storage, deck);
-
-      const from = deckBlock.position.clone();
-      from.y = deckHeight(cardsLeft(deck) + 1) + CARD_T / 2;
-      updateDeckMesh();
-
-      const mesh = createCardMesh(drawn.card);
-      mesh.position.copy(from);
-      mesh.rotation.set(0, place.yaw, 0, 'YXZ');
-      scene.add(mesh);
-      const left = cardsLeft(deck);
-      const { to, yaw } = landing(deck.drawn.length);
-      flip = {
-        mesh,
-        start: performance.now(),
-        from,
-        to,
-        yaw,
-        result: toolResult('card', `Card · ${left} left`, cardName(drawn.card)),
-      };
-      deps.onChange();
+      ensureTable();
+      collapseSpread();
+      if (settings.enabled && settings.spread !== 'single') {
+        shiftRow(true);
+        deal = { spread: settings.spread, draws: [] };
+        dealNext(deal);
+        return;
+      }
+      startFlip(() => ({ ...landing(deck.drawn.length), scale: 1 }), singleResult);
     },
 
     showDeck() {
@@ -486,16 +654,19 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
       return !!coin && !busy && raycaster.intersectObject(coin.mesh).length > 0;
     },
 
-    reshuffle() {
-      finishFlip();
-      deck = newDeck(); // all cards back in the deck: no pile
-      saveDeck(storage, deck);
-      if (topMesh) disposeToolMesh(topMesh, scene);
-      topMesh = null;
-      updateDeckMesh();
-      updatePile();
-      deps.onChange();
+    reshuffle,
+
+    oracleSettings: () => settings,
+
+    setOracleSettings(next) {
+      const changed = deckHasJokers(next) !== deckHasJokers(settings);
+      settings = next;
+      saveOracleSettings(storage, settings);
+      if (changed) reshuffle();
+      else deps.onChange();
     },
+
+    deckCards: () => deck.cards,
 
     askOracle() {
       throwOracle([undefined]);
@@ -510,7 +681,7 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
     dice: () => dice,
     cardsLeft: () => cardsLeft(deck),
     isBusy: () => busy,
-    isFlipping: () => flip !== null,
+    isFlipping: () => flip !== null || deal !== null,
     clear,
 
     isActive() {
@@ -551,6 +722,8 @@ export function createToolsController(deps: ToolsDeps): ToolsController {
       flip.mesh.position.lerpVectors(flip.from, flip.to, e);
       flip.mesh.position.y += Math.sin(Math.PI * t) * FLIP_LIFT;
       flip.mesh.rotation.set(Math.PI * e, flip.yaw, 0, 'YXZ');
+      const s = 1 + (flip.scale - 1) * e;
+      flip.mesh.scale.set(s, 1, s);
       return true;
     },
   };
@@ -560,22 +733,55 @@ interface Placement {
   deck: THREE.Vector3;
   card: THREE.Vector3;
   yaw: number;
+  /** Move of the deck row while a spread lies on the table (zero if it fits). */
+  rowShift: THREE.Vector3;
+  /** Centre of spread card `i` of `count`, left to right on screen. */
+  spreadSlot(i: number, count: number): THREE.Vector3;
+}
+
+/**
+ * Spread row on one side of the deck row, inside the walls. `side` points from
+ * the table centre to the row; `right` is screen right on the table; `half` is
+ * the half table length along `side`. The deck row moves away if needed.
+ */
+function spreadRow(
+  side: THREE.Vector3,
+  right: THREE.Vector3,
+  half: number,
+): Pick<Placement, 'rowShift' | 'spreadSlot'> {
+  const h = CARD_H * SPREAD_SCALE;
+  const w = CARD_W * SPREAD_SCALE;
+  const centre = half - WALL_MARGIN - h / 2; // distance toward `side`
+  // the deck row (centred, CARD_H deep) must end ROW_GAP before the spread row
+  const shift = Math.max(0, CARD_H / 2 - (centre - h / 2 - ROW_GAP));
+  return {
+    rowShift: side.clone().multiplyScalar(-shift),
+    spreadSlot: (i, count) =>
+      side
+        .clone()
+        .multiplyScalar(centre)
+        .addScaledVector(right, (i - (count - 1) / 2) * (w + SPREAD_GAP))
+        .setY(CARD_T / 2),
+  };
 }
 
 function deckPlacement(): Placement {
   // portrait views the table from +X (see renderer.ts): screen right = −Z;
   // deck left of the discard pile, both centred on the table, clear of the bottom dock
   const portrait = window.innerWidth < window.innerHeight;
+  // spread at the screen bottom (portrait +X, landscape +Z): clear of the result popup
   return portrait
     ? {
         deck: new THREE.Vector3(0, 0, DECK_OFFSET),
         card: new THREE.Vector3(0, 0, -DECK_OFFSET),
         yaw: Math.PI / 2,
+        ...spreadRow(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, -1), TABLE.width / 2),
       }
     : {
         deck: new THREE.Vector3(-DECK_OFFSET, 0, 0),
         card: new THREE.Vector3(DECK_OFFSET, 0, 0),
         yaw: 0,
+        ...spreadRow(new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0), TABLE.depth / 2),
       };
 }
 

@@ -49,6 +49,15 @@ export interface DieResult {
   success?: boolean;
 }
 
+/** One line of a stacked tool result (card oracle). */
+export interface ResultLine {
+  /** Short dim label in front of the text, e.g. "Domain". */
+  label?: string;
+  text: string;
+  /** Show large (the answer). */
+  big?: boolean;
+}
+
 export interface RollResult {
   request: RollRequest;
   notation: string;
@@ -61,6 +70,8 @@ export interface RollResult {
   tool?: 'coin' | 'card' | 'oracle' | 'oracle2d6';
   /** Text result of a tool, e.g. "Heads"; shown in place of the total. */
   text?: string;
+  /** Stacked detail lines for the result popup; `text` stays the one-line summary. */
+  lines?: ResultLine[];
 }
 
 export interface Vec3 {
